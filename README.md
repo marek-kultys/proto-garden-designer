@@ -83,6 +83,9 @@ src/render/   canvas drawing — sketchy line work, the light palette, and one
               split by view and by the shapes that needed a file of their own;
               chrome.ts holds the interface's own colours, which the stylesheet
               is given at startup because a canvas cannot read a CSS variable)
+src/render3d/ the realistic picture: the same garden built in 3D with Three.js, for
+              one still image at a time. scene.ts turns a design into triangles
+              and needs no browser; generate.ts lights and photographs them
 src/state/    one zustand store, assembled in store.ts from a file per subject
               in slices/ — the plot, the planting, what is built on it, what is
               selected, the site, the view, undo, and projects; all state is
@@ -223,6 +226,21 @@ unusable. One consequence looks like a bug and is not — horizontal and vertica
 share one scale, so on a short panel the view opens out *wider* than asked rather
 than magnifying vertically. The readout says how wide, and the cone drawn on the
 plan comes from the field actually rendered.
+
+**The realistic picture is a long exposure** —
+[`src/render3d/generate.ts`](src/render3d/generate.ts). A graphics card draws one
+hard-edged light well and soft light badly, and outdoors nearly everything soft
+comes from light arriving from many directions. So the scene is drawn 72 times,
+each with the sun moved within its own disc and a different patch of sky lit, and
+the results are averaged. The camera shifts by less than a pixel each time, which
+is also what smooths the leaf edges — so the leaf pictures deliberately carry no
+smaller copies for the distance, which would make far trees go bald.
+
+**Three.js is described by hand** —
+[`src/render3d/three.d.ts`](src/render3d/three.d.ts). It ships no types, and the
+published ones bring six further packages with them. If 3D outlives its trial,
+replace that file with `@types/three`. Three.js adds about 585 kB to the single
+file, which is most of why it is worth deciding on rather than drifting into.
 
 ## Verification
 

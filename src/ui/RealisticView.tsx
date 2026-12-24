@@ -1,0 +1,112 @@
+import { useEffect, useRef, useState } from 'react';
+import { useStore } from '../state/store';
+import { generatePicture } from '../render3d/generate';
+import { WIDEST_LENS } from '../render3d/space';
+import { useSun } from './useSun';
+
+type Stage =
+  | { at: 'idle' }
+  | { at: 'working'; share: number }
+  | { at: 'done'; image: string }
+  | { at: 'failed'; message: string };
+
+/**
+ * The Generate button on the 360° view, and the picture it makes.
+ *
+ * The sketch is what a design is worked on in; this is what it is shown in. It
+ * takes the view exactly as it stands — where the eye is, which way it faces,
+ * the hour, the week and the year — and makes one picture of it in 3D. Nothing
+ * about the design changes, and the sketch is untouched underneath.
+ */
+export function RealisticView() {
+  const [stage, setStage] = useState<Stage>({ at: 'idle' });
+  const running = useRef<AbortController | null>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const plot = useStore((s) => s.plot);
+  const plants = useStore((s) => s.plants);
+  const structures = useStore((s) => s.structures);
+  const site = useStore((s) => s.site);
+  const time = useStore((s) => s.time);
+  const observer = useStore((s) => s.observer);
+  const { light } = useSun();
+
+  const close = () => {
+    running.current?.abort();
+    running.current = null;
+    setStage({ at: 'idle' });
+  };
+
+  const generate = async () => {
+    const run = new AbortController();
+    running.current = run;
+    setStage({ at: 'working', share: 0 });
+    const result = await generatePicture({ plot, plants, structures, site, time, observer }, light, {
+      signal: run.signal,
+      onProgress: (share) => {
+        if (running.current === run) setStage({ at: 'working', share });
+      },
+    });
+    // Closed, or started again, while this one was still being made.
+    if (running.current !== run) return;
+    if (result.ok) setStage({ at: 'done', image: result.image });
+    else if (result.reason === 'unsupported')
+      setStage({ at: 'failed', message: 'This browser cannot draw in 3D, so there is no picture to show. The design is unaffected.' });
+    else setStage({ at: 'failed', message: `The picture could not be finished (${result.detail}). The design is unaffected.` });
+  };
+
+  useEffect(() => () => running.current?.abort(), []);
+
+  const open = stage.at !== 'idle';
+  useEffect(() => {
+    if (!open) return;
+    closeButton.current?.focus();
+    // Ahead of the plan's own Escape, which would drop the selection as well.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      close();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [open]);
+
+  return (
+    <>
+      <button
+        className="generate-3d"
+        onClick={() => void generate()}
+        disabled={stage.at === 'working'}
+        title="Make a realistic 3D picture of this view, to show a customer"
+      >
+        Generate picture
+      </button>
+
+      {open && (
+        <div className="picture" role="dialog" aria-modal="true" aria-label="Realistic picture of this view">
+          <div className="picture-frame">
+            {stage.at === 'working' && (
+              <p role="status">Making the picture… {Math.round(stage.share * 100)}%</p>
+            )}
+            {stage.at === 'failed' && <p role="alert">{stage.message}</p>}
+            {stage.at === 'done' && <img src={stage.image} alt="The garden from this viewpoint, in 3D" />}
+          </div>
+          <div className="picture-bar">
+            <span>
+              An impression, not a photograph.
+              {observer.fov > WIDEST_LENS &&
+                ` Shows ${WIDEST_LENS}° of your ${Math.round(observer.fov)}° view, the widest a flat picture can be without stretching.`}
+            </span>
+            {stage.at === 'done' && (
+              <a className="picture-save" href={stage.image} download="garden.png">
+                Save image
+              </a>
+            )}
+            <button ref={closeButton} onClick={close}>
+              {stage.at === 'working' ? 'Cancel' : 'Close'}
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

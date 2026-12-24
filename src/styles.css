@@ -742,6 +742,74 @@ select {
   pointer-events: none;
 }
 
+/* Beside the height button, which has the corner. */
+.generate-3d {
+  position: absolute;
+  top: 6px;
+  right: 98px;
+  font-size: 11px;
+  padding: 3px 10px;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+/* The finished picture takes the whole window: it is for looking at, and the
+   strip it was asked for from is a third of the height. */
+.picture {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  background: var(--ink);
+}
+
+.picture-frame {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+  color: var(--paper);
+}
+
+.picture-frame p {
+  max-width: 34em;
+  text-align: center;
+}
+
+.picture-frame img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.picture-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 9px 14px;
+  background: var(--panel);
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.picture-bar span {
+  flex: 1 1 18em;
+}
+
+.picture-save {
+  padding: 6px 11px;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: #fff;
+  text-decoration: none;
+}
+
 .elevation-wrap canvas {
   display: block;
   touch-action: none;

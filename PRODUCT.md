@@ -131,6 +131,16 @@ away can hide a tree twenty metres off. Eye level is adjustable, from a
 seven-year-old to a tall adult, with a separate ground offset for a raised
 terrace or an upstairs window.
 
+**A realistic picture (trial).** The three views above are for the designer, who
+can look at a sketch and see a garden. A customer cannot, and should not have to.
+**Generate picture**, on the 360° view, makes one image of that view in 3D — the
+same spot, direction, hour, week and year — to save and show. It is made on the
+machine, sends nothing anywhere, and the same design always gives the same
+picture. The sketch is untouched.
+
+The trial is there to answer one question: does a customer understand this
+picture more readily than the sketch? If not, it goes.
+
 ### The plant library
 
 The library is searchable by common name, Latin name, genus or family, each
@@ -585,6 +595,20 @@ per-plant page. Cut to keep the focus on the simulation.
 
 ## Known trade-offs
 
+- **The realistic picture is an impression, not a photograph.** Plants are grown
+  from the same height, spread, colours and season as everything else, so sizes
+  and shadows can be trusted. Their character cannot, yet: the library does not
+  record what a leaf looks like, so it is chosen by genus, and a plant without a
+  rule of its own gets an ordinary oval one. Trees, multistems, shrubs, clipped
+  shapes and leafy clumps are the ones the trial set out to get right; grasses,
+  ferns, spires, climbers and trained trees are plainer.
+- **The realistic picture assumes what the app does not know.** Ground is drawn
+  as lawn, with bare soil around each plant; a thick wall is pale masonry and a
+  thin one timber; beds are timber-sided. Past the plot there is only grass and
+  sky, because nothing is recorded about the neighbours.
+- **The realistic picture is never wider than 90°.** The 360° view can open to
+  180° because it bends. A flat picture cannot, so a wider view is cropped to its
+  middle, and the picture says so.
 - **The 360° view runs from 45° to 180° wide, and the wide end bends.** At 180°
   it shows everything in front of you, one shoulder to the other — the whole of a
   garden from one spot, which is what it was widened for. The cost is the

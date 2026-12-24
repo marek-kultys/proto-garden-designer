@@ -9,6 +9,7 @@ import {
   eyeElevation,
   pixelsPerDegree,
 } from '../model/panorama';
+import { RealisticView } from './RealisticView';
 import { compassLabel, useSun } from './useSun';
 
 export interface PanoramaViewProps {
@@ -171,6 +172,8 @@ export function PanoramaView({ width, height }: PanoramaViewProps) {
           Centre
         </button>
       </div>
+
+      <RealisticView />
 
       {hint && <div className="pano-hint">Drag to look around and up · move the eye on the plan</div>}
     </>
