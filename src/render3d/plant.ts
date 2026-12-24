@@ -67,6 +67,8 @@ export interface PlantSpot {
 /** Everything one growing function needs, worked out once. */
 interface Growth extends PlantSpot {
   rng: () => number;
+  /** Where the stems come up, when that is not `at`: a shrub built of parts. */
+  root?: V3;
   form: PlantForm;
   out: GardenMeshes;
   H: number;
@@ -84,6 +86,9 @@ const tint = ({ r, g, b }: RGB, value = 1): Tint => [
 ];
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
+/** Leaves never get coarser than this, however far off the plant is. */
+const COARSEST = 0.05;
+
 const STRAW: RGB = { r: 168, g: 142, b: 98 };
 
 /** One leaf's colour: the plant's, for the week, with the variation leaves have. */
@@ -96,11 +101,15 @@ function leafTint(g: Growth, tone = 1): Tint {
   const autumn = clamp01(phase.autumn + (rng() - 0.5) * 1.1 * turning);
   const colour = foliageColour(species.colors, { spring: phase.spring, autumn });
   const warmth = (rng() - 0.5) * 14;
+  // Silver leaves need less of the lift below than green ones do: given the
+  // same, lavender and santolina bleach to white in any sun at all.
+  const pale = (linear(colour.r) + linear(colour.g) + linear(colour.b)) / 3;
+  const lift = 1 - clamp((pale - 0.12) * 1.7, 0, 0.45);
   return tint(
     { r: clamp(colour.r + warmth, 0, 255), g: colour.g, b: clamp(colour.b - warmth, 0, 255) },
     // The leaf pictures are pale grey rather than white, so the plant's colour is
     // brought back up by what they take away.
-    tone * (1 + rng() * 0.6),
+    tone * lift * (1 + rng() * 0.6),
   );
 }
 
@@ -109,6 +118,12 @@ const bloomTint = (g: Growth): Tint =>
 const berryTint = (g: Growth): Tint =>
   tint(hexToRgb(g.species.colors.fruit ?? '#b8322a'), 0.8 + g.rng() * 0.4);
 const barkTint = (g: Growth, value = 1): Tint => tint(hexToRgb(g.species.colors.bark), value);
+
+/** A sprig growing from a point: its stalk there and its tip out along `way`. */
+function sprout(mesh: Mesh3, rng: () => number, foot: V3, way: V3, light: V3, size: number, colour: Tint): void {
+  const right = unit(cross(way, randomDirection(rng)));
+  mesh.card(add(foot, scale(way, size / 2)), scale(right, size / 2), scale(way, size / 2), light, colour);
+}
 
 /** A card at a point, turned roughly to face `facing`, lit as part of a mass. */
 function place(
@@ -133,7 +148,7 @@ function place(
 function growTree(g: Growth): void {
   const { rng, form, out, H, W, at, phase, species, detail } = g;
   const kind = sprigOf(species);
-  const sprig = Math.min(sprigSize(kind), W * 0.12) / Math.sqrt(clamp(detail, 0.3, 1));
+  const sprig = Math.min(sprigSize(kind), W * 0.12) / Math.sqrt(clamp(detail, COARSEST, 1));
 
   const clear = H * form.trunkFraction;
   const crownFoot = clear * 0.8;
@@ -257,12 +272,20 @@ interface Solid {
 }
 
 /** A leafy surface: dense, shaded from within, with flowers standing on it. */
-function growSolid(g: Growth, solid: Solid): void {
+function growSolid(
+  g: Growth,
+  solid: Solid,
+  /** This solid's part of a plant made of several, so that together they carry
+   *  one plant's worth of leaves and flowers. */
+  share = 1,
+  /** True where another part of the same plant is in the way. */
+  buried: (p: V3) => boolean = () => false,
+): void {
   const { rng, out, at, phase, species, detail, facing, H, W } = g;
   const kind = sprigOf(species);
   // Needles leave more daylight between them, so their sprigs overlap further.
   const base = sprigSize(kind) * (species.clipped === true ? 0.55 : kind === 'needle' ? 1.3 : 1);
-  const sprig = Math.min(base, W * 0.15) / Math.sqrt(clamp(detail, 0.3, 1));
+  const sprig = Math.min(base, W * 0.15) / Math.sqrt(clamp(detail, COARSEST, 1));
   const swell = [rng() * 6, rng() * 6, rng() * 6];
   const cos = Math.cos(facing);
   const sin = Math.sin(facing);
@@ -291,13 +314,23 @@ function growSolid(g: Growth, solid: Solid): void {
   const bark = barkTint(g);
   if (phase.leafCover < 0.5) {
     // Out of leaf: the framework that was inside it all along.
-    for (let i = 0; i < 46; i += 1) {
+    for (let i = 0; i < Math.ceil(46 * share); i += 1) {
       const d = unit(add(randomDirection(rng), [0, 0.8, 0]));
       const { p } = surface(d);
-      const foot = add(at, [(p[0] - at[0]) * 0.12, 0, (p[2] - at[2]) * 0.12]);
+      // Every stem comes up from the one crown, whichever part it goes to.
+      const foot = add(g.root ?? at, [(p[0] - at[0]) * 0.12, 0, (p[2] - at[2]) * 0.12]);
       const mid = add(lerp(foot, p, 0.5), [0, H * 0.06, 0]);
       const r = clamp(0.004 + 0.006 * H, 0.004, 0.02);
       out.wood.tube([foot, mid, p], [r, r * 0.7, r * 0.25], 4, bark);
+      if (species.clipped === true) continue;
+      // Side shoots off the upper half. Without them a bare shrub is a handful
+      // of canes, whatever it is.
+      const run = unit(sub(p, mid));
+      for (let k = 0; k < 4; k += 1) {
+        const from = lerp(mid, p, 0.1 + rng() * 0.75);
+        const way = unit(add(run, scale(randomDirection(rng), 0.65)));
+        out.wood.tube([from, add(from, scale(way, Math.min(H, W) * (0.1 + rng() * 0.12)))], [r * 0.42, r * 0.15], 3, bark);
+      }
     }
   }
   if (phase.leafCover > 0.45) {
@@ -311,7 +344,7 @@ function growSolid(g: Growth, solid: Solid): void {
         const turn = (j / turns) * Math.PI * 2;
         const s = surface([Math.cos(lift) * Math.cos(turn), Math.sin(lift), Math.cos(lift) * Math.sin(turn)]);
         const centre = add(at, [0, solid.waist, 0]);
-        return out.core.vertex(lerp(centre, s.p, 0.84), s.n, dark, 0, 0);
+        return out.core.vertex(lerp(centre, s.p, species.clipped === true ? 0.84 : 0.72), s.n, dark, 0, 0);
       }),
     );
     for (let i = 0; i < rows; i += 1) {
@@ -323,7 +356,7 @@ function growSolid(g: Growth, solid: Solid): void {
   }
 
   const area = Math.PI * (rx + rz) * (up + down) * 0.9 + Math.PI * rx * rz;
-  const wanted = clamp((area / (sprig * sprig)) * (power > 2.5 ? 12 : kind === 'needle' ? 17 : 10), 260, 30000);
+  const wanted = clamp((area / (sprig * sprig)) * (power > 2.5 ? 12 : kind === 'needle' ? 17 : species.clipped === true ? 10 : 14), 260 * share, 30000);
   // Aim at the solid's own proportions, or a tall column is bald at the waist.
   const aim = (): V3 => {
     const d = randomDirection(rng);
@@ -331,7 +364,20 @@ function growSolid(g: Growth, solid: Solid): void {
   };
   for (let i = 0; i < Math.round(wanted * phase.leafCover); i += 1) {
     const { p, n } = surface(aim());
-    if (p[1] < at[1] + 0.01) continue;
+    if (p[1] < at[1] + 0.01 || buried(p)) continue;
+    if (species.clipped !== true && i % 4 !== 0) {
+      // Shears leave leaves lying in a surface. Unclipped, every shoot points
+      // out of the plant and somewhat up, and starts at its own depth, with the
+      // deep ones in shade: that is the difference between a shrub and a rock
+      // with leaves on it.
+      const depth = rng() ** 1.5;
+      const long = sprig * (0.7 + rng() * 0.6);
+      const way = unit(add(add(n, [0, 0.4, 0]), scale(randomDirection(rng), 0.65)));
+      const foot = lerp(p, add(at, [0, p[1] - at[1], 0]), Math.min(0.8, (long * 0.75) / Math.max(rx, 0.1) + depth * 0.2));
+      const light = unit(add(n, scale(way, 0.5)));
+      sprout(out.leaves[kind], rng, foot, way, light, long, leafTint(g, 1.08 - depth * 0.5));
+      continue;
+    }
     const centre = add(at, [0, p[1] - at[1], 0]);
     const inset = lerp(p, centre, rng() ** 2 * 0.13 + (sprig * 0.3) / Math.max(rx, 0.1));
     const light = unit(add(n, scale(randomDirection(rng), species.clipped === true ? 0.2 : 0.4)));
@@ -339,29 +385,125 @@ function growSolid(g: Growth, solid: Solid): void {
   }
 
   if (phase.flower > 0.05 && isShowy(species)) {
-    const spiky = species.genus === 'Lavandula' || species.genus === 'Nepeta' || species.genus === 'Salvia';
-    const size = spiky ? 0.026 : clamp(W * 0.075, 0.05, 0.15);
-    const n = Math.round(clamp((area / (size * size)) * (spiky ? 0.13 : 0.2), 20, 1800) * phase.flower);
+    const spiky = hasWands(species);
+    const size = spiky ? 0.024 : clamp(W * 0.075, 0.05, 0.15);
+    const n = Math.round(clamp((area / (size * size)) * (spiky ? 0.1 : 0.2), 20 * share, 1800) * phase.flower);
     for (let i = 0; i < n; i += 1) {
       const d = aim();
       const { p, n: face } = surface(unit([d[0], Math.abs(d[1]) * 0.9 + 0.1, d[2]]));
+      if (buried(p)) continue;
       const c = bloomTint(g);
       if (spiky) {
-        const stem = unit(add(face, [0, 0.8, 0]));
-        for (let k = 0; k < 6; k += 1) {
-          place(out.blooms.floret, rng, add(p, scale(stem, 0.015 + k * 0.017)), face, face, size, c, 0.8);
+        // Held clear of the leaves on wands of their own, leaning out all round.
+        const stem = unit(add(add(face, scale(randomDirection(rng), 0.22)), [0, 0.75, 0]));
+        const wand = H * (0.16 + rng() * 0.14);
+        out.wood.tube([p, add(p, scale(stem, wand))], [0.0016, 0.0012], 3, scale(leafTint(g), 0.7));
+        const spike = Math.min(wand * 0.55, 0.075);
+        for (let k = 0; k < 5; k += 1) {
+          const q = add(p, scale(stem, wand - spike + (spike * k) / 4));
+          place(out.blooms.floret, rng, q, face, face, size * (1 - k * 0.09), c, 0.8);
         }
       } else {
-        place(out.blooms[bloomOf(species)], rng, add(p, scale(face, size * 0.1)), face, face, size, c, 0.35);
+        // A truss has depth: several flowers round a small dome, not one card.
+        const truss = bloomOf(species) === 'blossom' ? 5 : 1;
+        for (let k = 0; k < truss; k += 1) {
+          const d2 = unit(add(face, scale(randomDirection(rng), truss > 1 ? 0.85 : 0)));
+          // Clear of the shoots, which would otherwise bury every flower on top.
+          const proud = species.clipped === true ? 0 : sprig * 0.3;
+          const q = add(add(p, scale(face, proud)), scale(d2, size * (truss > 1 ? 0.42 : 0.1)));
+          place(out.blooms[bloomOf(species)], rng, q, d2, d2, truss > 1 ? size * 0.72 : size, c, 0.3);
+        }
       }
     }
   }
   if (phase.fruit > 0.05) {
-    for (let i = 0; i < Math.round(clamp(area * 60, 20, 700) * phase.fruit); i += 1) {
+    for (let i = 0; i < Math.round(clamp(area * 60, 20 * share, 700) * phase.fruit); i += 1) {
       const { p, n } = surface(aim());
-      if (p[1] > at[1]) place(out.blooms.berry, rng, p, n, n, 0.028 + W * 0.004, berryTint(g), 0.3);
+      if (p[1] > at[1] && !buried(p)) place(out.blooms.berry, rng, p, n, n, 0.028 + W * 0.004, berryTint(g), 0.3);
     }
   }
+}
+
+/** Plants that carry their flowers on wands above a low cushion of leaf. */
+function hasWands(species: Species): boolean {
+  return species.genus === 'Lavandula' || species.genus === 'Nepeta' || species.genus === 'Salvia';
+}
+
+/** The year's new growth, breaking the outline that would otherwise be a ball. */
+function growShoots(g: Growth, count: number, from: (d: V3) => V3): void {
+  const { rng, out, species, phase, detail, H, W } = g;
+  const kind = sprigOf(species);
+  const size = Math.min(sprigSize(kind), W * 0.15) / Math.sqrt(clamp(detail, COARSEST, 1));
+  for (let i = 0; i < Math.round(count * phase.leafCover); i += 1) {
+    const d = randomDirection(rng);
+    const outward = unit([d[0], Math.abs(d[1]) * 0.9 + 0.15, d[2]]);
+    const p = sub(from(outward), scale(outward, Math.min(size * 0.45, W * 0.1)));
+    const way = unit(add(add(outward, [0, 0.55, 0]), scale(randomDirection(rng), 0.35)));
+    // Short, and a share of the plant: the size on the plan is a promise, and
+    // shoots are the easiest way to break it.
+    const long = Math.min(W, H) * (0.04 + rng() * 0.05);
+    out.wood.tube([p, add(p, scale(way, long))], [0.0035, 0.0015], 3, scale(leafTint(g), 0.5));
+    for (let k = 0; k < 3; k += 1) {
+      const q = add(p, scale(way, long * (0.35 + k * 0.32)));
+      place(out.leaves[kind], rng, q, way, outward, size * (0.95 - k * 0.17), leafTint(g), 1.1);
+    }
+  }
+}
+
+/**
+ * A shrub left to itself.
+ *
+ * One dome is what shears make. A shrub that has never met any is several
+ * domes, each a branch system of its own that has pushed out where there was
+ * light, with hollows of shade between them — and it is the hollows, more than
+ * the leaves, that make it look soft.
+ */
+function growShrub(g: Growth): void {
+  const { rng, at, W, species } = g;
+  // A wand-flowered plant measures to the tips of its flowers, not its leaves.
+  const H = g.H * (hasWands(species) ? 0.8 : 0.93);
+  const n = Math.round(clamp(6 + W * 2.4, 6, 12));
+  const start = rng() * Math.PI * 2;
+  const parts = Array.from({ length: n }, (_, i) => {
+    const middle = i === 0;
+    const r = (middle ? 0.34 : 0.2 + rng() * 0.1) * W;
+    const turn = start + i * 2.39996 + (rng() - 0.5) * 0.7;
+    const off = middle ? 0 : W * 0.48 - r;
+    const reach = middle ? 0 : off * (i < 3 ? 0.55 : 0.8 + rng() * 0.2);
+    // Lower towards the outside, never two the same, and always two shoulders
+    // close under the top: one peak on its own is the neck of a bottle.
+    const top = H * (middle ? 1 : i < 3 ? 0.88 + rng() * 0.07 : 0.66 + rng() * 0.24);
+    return { at: add(at, [Math.cos(turn) * reach, 0, Math.sin(turn) * reach]), r, top };
+  });
+  const within = (part: (typeof parts)[number], p: V3, by: number): boolean => {
+    const waist = part.top * 0.42;
+    const up = p[1] - at[1] - waist;
+    const tall = up > 0 ? part.top - waist : waist;
+    return Math.hypot((p[0] - part.at[0]) / part.r, up / tall, (p[2] - part.at[2]) / part.r) < by;
+  };
+  const whole = parts.reduce((sum, p) => sum + p.r * p.r, 0);
+  parts.forEach((part, i) => {
+    growSolid(
+      { ...g, at: part.at, root: at },
+      {
+        waist: part.top * 0.42,
+        rx: part.r,
+        rz: part.r,
+        up: part.top * 0.58,
+        down: part.top * 0.42,
+        power: 2,
+        taper: 0,
+        lumps: 0.2,
+      },
+      (part.r * part.r) / whole,
+      (p) => parts.some((other, j) => j !== i && within(other, p, 0.66)),
+    );
+  });
+  growShoots(g, clamp(16 + W * 20, 12, 70), (d) => {
+    const part = parts[Math.floor(rng() * parts.length)];
+    const waist = part.top * 0.42;
+    return add(part.at, [d[0] * part.r * 0.9, waist + d[1] * part.top * 0.52, d[2] * part.r * 0.9]);
+  });
 }
 
 /** Flowers, or the dry heads they leave, each on its own stem above the leaves. */
@@ -597,10 +739,20 @@ export function growPlant(spot: PlantSpot, out: GardenMeshes): void {
       growTree(g);
       break;
     case 'mound':
-      growSolid(g, { waist: H * 0.34, rx: W / 2, rz: W / 2, up: H * 0.66, down: H * 0.34, power: clipped ? 2.3 : 2, taper: 0, lumps: clipped ? 0.02 : 0.16 });
+      if (clipped) growSolid(g, { waist: H * 0.34, rx: W / 2, rz: W / 2, up: H * 0.66, down: H * 0.34, power: 2.3, taper: 0, lumps: 0.02 });
+      else growShrub(g);
       break;
     case 'columnar':
-      growSolid(g, { waist: H * 0.5, rx: W / 2, rz: W / 2, up: H * 0.5, down: H * 0.5, power: clipped ? 6 : 2.6, taper: clipped ? 0.06 : species.type === 'conifer' ? 0.72 : 0.3, lumps: clipped ? 0.015 : 0.12 });
+      growSolid(g, { waist: H * 0.5, rx: W / 2, rz: W / 2, up: H * 0.5, down: H * 0.5, power: clipped ? 6 : 2.6, taper: clipped ? 0.06 : species.type === 'conifer' ? 0.72 : 0.3, lumps: clipped ? 0.015 : 0.24 });
+      if (!clipped) {
+        const narrow = species.type === 'conifer' ? 0.72 : 0.3;
+        growShoots(g, clamp(20 + W * H * 9, 16, 90), (d) => {
+          const up = H * (0.5 + d[1] * 0.44);
+          const r = (W / 2) * 0.86 * (1 - narrow * (up / H)) * Math.sqrt(Math.max(0, 1 - d[1] ** 4));
+          const flat = Math.max(0.01, Math.hypot(d[0], d[2]));
+          return add(g.at, [(d[0] / flat) * r, up, (d[2] / flat) * r]);
+        });
+      }
       break;
     case 'clump':
       clumpWithFlowers(g);

@@ -30,15 +30,18 @@ import {
   type Texture,
 } from 'three';
 import { eyeElevation } from '../model/panorama';
+import { CAMERA_HEIGHT, photoEdge, standpoint } from '../model/sitePhotos';
 import { polygonBounds } from '../model/geometry';
 import { sunIntensity } from '../model/sun';
 import { mulberry32 } from '../render/sketch';
-import type { Lighting, RGB } from '../render/palette';
+import { goesAllRound, type PlacedPhoto } from '../render/joinPhotos';
+import { lightingFor, type Lighting, type RGB } from '../render/palette';
 import { BLOOM_KINDS, LEAF_KINDS } from './foliage';
 import { groundHeight, paintGround } from './ground';
 import type { Mesh3 } from './mesh';
 import { buildGarden, type GardenView } from './scene';
 import { sunDirection, verticalField, viewDirection } from './space';
+import { surround, type Surroundings } from './surroundings';
 import { bloomTextures, grain, leafTextures } from './textures';
 
 /**
@@ -59,6 +62,8 @@ export interface GenerateOptions {
   width?: number;
   height?: number;
   exposures?: number;
+  /** What is really round the garden. Any gap is filled with invented trees. */
+  photos?: PlacedPhoto[];
   onProgress?: (share: number) => void;
   signal?: AbortSignal;
 }
@@ -184,6 +189,39 @@ const FILM_FRAGMENT = `
     gl_FragColor = vec4( c, 1.0 );
   }`;
 
+/** The order things are drawn in; the garden itself is 0 and comes last. */
+const SCENERY = -2;
+const PHOTOGRAPHS = -1;
+
+/** How brightly a garden is lit in the finished picture, before the film. */
+function lightFalling(light: Lighting): number {
+  const sun = Math.PI * 1.9 * sunIntensity(light.altitude);
+  return sun * Math.max(0, Math.sin((light.altitude * Math.PI) / 180)) + Math.PI * (0.12 + 0.68 * light.daylight) * 0.55;
+}
+const exposureFor = (falling: number) => 3.05 / Math.max(0.3, falling) ** 0.86;
+
+/**
+ * The hour, for photographs that were taken at another one.
+ *
+ * They are taken to be of an ordinary bright day, and are dimmed and warmed by
+ * as much as the drawn garden is between then and now. It cannot move their
+ * shadows, or light a window.
+ */
+function photoLight(light: Lighting, shown: number): Color {
+  const bright = lightingFor(45, 180);
+  const usual = lightFalling(bright);
+  const strength = Math.min(1.1, shown / (usual * exposureFor(usual)));
+  const tone = (from: Lighting) => {
+    const c = parse(from.skyBottom).lerp(toLinear(from.sun, 1), Math.min(1, sunIntensity(from.altitude)));
+    return c.multiplyScalar(1 / Math.max(0.02, 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b));
+  };
+  const now = tone(light);
+  const then = tone(bright);
+  // Most of the change of colour, not all: eyes and cameras both adjust.
+  const shift = (a: number, b: number) => strength * (a / Math.max(0.05, b)) ** 0.7;
+  return new Color(shift(now.r, then.r), shift(now.g, then.g), shift(now.b, then.b));
+}
+
 /** Let the page breathe between exposures, so that it can show progress. */
 const breathe = () => new Promise<void>((done) => setTimeout(done, 0));
 
@@ -219,15 +257,18 @@ export async function generatePicture(
 
     // A phone has the pixels but not the memory for a full garden of leaves.
     const modest = window.matchMedia('(pointer: coarse)').matches;
-    const garden = buildGarden(view, modest ? 45_000 : 190_000, modest ? 0.5 : 1);
+    const photos = options.photos ?? [];
+    const garden = buildGarden(view, modest ? 45_000 : 190_000, modest ? 0.5 : 1, !goesAllRound(photos));
     const scene = new Scene();
 
-    const show = (mesh: Mesh3, material: Material): void => {
+    const show = (mesh: Mesh3, material: Material, shadows = true): void => {
       if (mesh.empty) return;
       const object = new Mesh(hold(geometryOf(mesh)), material);
-      object.castShadow = true;
-      object.receiveShadow = true;
+      object.castShadow = shadows;
+      object.receiveShadow = shadows;
       object.frustumCulled = false;
+      // Scenery first, so that photographs can be laid over it.
+      if (!shadows) object.renderOrder = SCENERY;
       scene.add(object);
     };
     const solid = (map: Texture | null) =>
@@ -238,17 +279,24 @@ export async function generatePicture(
     for (const kind of LEAF_KINDS) {
       const map = leaves[kind];
       if (map !== null) hold(map);
-      show(garden.plants.leaves[kind], hold(leafMaterial(map, 0.75)));
+      const material = hold(leafMaterial(map, 0.75));
+      show(garden.plants.leaves[kind], material);
+      show(garden.backdrop.leaves[kind], material, false);
     }
     for (const kind of BLOOM_KINDS) {
       show(garden.plants.blooms[kind], hold(leafMaterial(hold(blooms[kind]), kind === 'berry' ? 0 : 0.5)));
     }
-    show(garden.plants.wood, solid(grain('bark')));
-    show(garden.plants.core, solid(null));
+    const bark = solid(grain('bark'));
+    show(garden.plants.wood, bark);
+    show(garden.backdrop.wood, bark, false);
+    const heart = solid(null);
+    show(garden.plants.core, heart);
+    show(garden.backdrop.core, heart, false);
     show(garden.built.masonry, solid(grain('masonry')));
     show(garden.built.timber, solid(grain('boards')));
     show(garden.built.soil, solid(null));
-    show(garden.lawn, hold(leafMaterial(null, 0.4)));
+    const blades = hold(leafMaterial(null, 0.4));
+    show(garden.lawn, blades);
 
     const painted = paintGround(garden.ground, Math.min(renderer.capabilities.maxTextureSize, modest ? 2048 : 4096));
     const turf = hold(new CanvasTexture(painted.image));
@@ -257,6 +305,7 @@ export async function generatePicture(
     const floor = new Mesh(hold(geometryOf(painted.mesh)), hold(new MeshLambertMaterial({ map: turf, side: DoubleSide })));
     floor.receiveShadow = true;
     floor.frustumCulled = false;
+    floor.renderOrder = SCENERY;
     scene.add(floor);
 
     // ---- light ---------------------------------------------------------------
@@ -268,8 +317,8 @@ export async function generatePicture(
     const skyLow = parse(light.skyBottom);
     // Set the exposure as a camera would, by how much light is falling: most of
     // the way to correct, so that dusk still looks like dusk.
-    const falling = strength * Math.max(0, way[1]) + skyStrength * 0.55;
-    const exposure = 3.05 / Math.max(0.3, falling) ** 0.86;
+    const falling = lightFalling(light);
+    const exposure = exposureFor(falling);
     const skyGain = 0.86 / exposure;
 
     const b = polygonBounds(view.plot);
@@ -324,8 +373,9 @@ export async function generatePicture(
       ),
     );
     dome.frustumCulled = false;
+    dome.renderOrder = SCENERY;
     scene.add(dome);
-    scene.fog = new FogExp2(skyLow.clone().multiplyScalar(skyGain), 0.011);
+    scene.fog = new FogExp2(skyLow.clone().multiplyScalar(skyGain), 0.0125);
 
     // ---- camera --------------------------------------------------------------
     const { observer, site } = view;
@@ -337,6 +387,34 @@ export async function generatePicture(
     );
     camera.position.copy(eye);
     camera.lookAt(eye.clone().add(new Vector3(...viewDirection(observer, site))));
+
+    // ---- the real surroundings -----------------------------------------------
+    if (photos.length > 0) {
+      const spot = standpoint(view.plot);
+      const around: Surroundings = await surround({
+        photos,
+        edge: photoEdge(view.plot, observer),
+        taken: new Vector3(spot.x, groundHeight(garden.ground, spot.x, spot.y) + CAMERA_HEIGHT, spot.y),
+        eye,
+        light: photoLight(light, falling * exposure),
+        exposure,
+        across: Math.min(5760, renderer.capabilities.maxTextureSize, modest ? 4096 : 5760),
+        pause: breathe,
+      });
+      hold(around);
+      around.layer.renderOrder = PHOTOGRAPHS;
+      scene.add(around.layer);
+      // The same lawn again, but only as far as the photographs, which have
+      // ground of their own.
+      around.keepInside(blades);
+      const kept = new Mesh(
+        floor.geometry,
+        around.keepInside(hold(new MeshLambertMaterial({ map: turf, side: DoubleSide }))),
+      );
+      kept.receiveShadow = true;
+      kept.frustumCulled = false;
+      scene.add(kept);
+    }
 
     // ---- the exposures -------------------------------------------------------
     const frame = hold(new WebGLRenderTarget(width, height, { type: HalfFloatType, samples: 4 }));

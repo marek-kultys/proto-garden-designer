@@ -6,6 +6,7 @@ import { groundAt, terrainOf } from '../model/terrain';
 import { pointInPolygon } from '../model/geometry';
 import type { PlantInstance, Plot, Site, Structure, TimeState } from '../model/types';
 import { build, type BuiltMeshes } from './built';
+import { growBackdrop } from './backdrop';
 import { crumble, growLawn, type GroundPlan, type SoilPatch } from './ground';
 import { Mesh3 } from './mesh';
 import { emptyMeshes, growPlant, type GardenMeshes } from './plant';
@@ -28,6 +29,8 @@ export interface GardenView {
 
 export interface Garden {
   plants: GardenMeshes;
+  /** Trees beyond the garden, which stand in for whatever is really there. */
+  backdrop: GardenMeshes;
   built: BuiltMeshes;
   lawn: Mesh3;
   ground: GroundPlan;
@@ -48,7 +51,13 @@ export function planGround(view: GardenView): GroundPlan {
   return { plot: view.plot, terrain, patches, covered: view.structures.flatMap(footprints) };
 }
 
-export function buildGarden(view: GardenView, blades: number, leafiness = 1): Garden {
+export function buildGarden(
+  view: GardenView,
+  blades: number,
+  leafiness = 1,
+  /** False when photographs of the real surroundings leave no gap to fill. */
+  scenery = true,
+): Garden {
   const { structures, observer, site, time } = view;
   const ground = planGround(view);
   const heightAt = (p: { x: number; y: number }) => groundAt(ground.terrain, p);
@@ -70,7 +79,9 @@ export function buildGarden(view: GardenView, blades: number, leafiness = 1): Ga
         phase,
         seed: plant.seed,
         facing: flatFacing(plant),
-        detail: (inFrame ? near : 0.2) * leafiness,
+        // Never so coarse that a garden plant reads as cardboard; only the
+        // backdrop, far beyond it, goes lower.
+        detail: Math.max(0.3, (inFrame ? near : 0.3) * leafiness),
       },
       plants,
     );
@@ -92,5 +103,6 @@ export function buildGarden(view: GardenView, blades: number, leafiness = 1): Ga
   const lawn = new Mesh3();
   const turn = ((observer.heading + site.northAngle - 90) * Math.PI) / 180;
   growLawn(ground, observer, { x: Math.cos(turn), y: Math.sin(turn) }, blades, lawn);
-  return { plants, built, lawn, ground };
+  const backdrop = scenery ? growBackdrop(view, ground, leafiness) : emptyMeshes();
+  return { plants, backdrop, built, lawn, ground };
 }

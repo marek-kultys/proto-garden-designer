@@ -1,3 +1,4 @@
+import type { SitePhoto } from '../../model/sitePhotos';
 import type { PlantInstance, Plot, Site, Structure } from '../../model/types';
 import type { SliceOf } from '../slice';
 import type { AppState } from '../store';
@@ -22,6 +23,7 @@ interface Snapshot {
   plot: Plot;
   structures: Structure[];
   site: Site;
+  photos: SitePhoto[];
   selectedId: string | null;
   selectedStructureId: string | null;
 }
@@ -50,6 +52,7 @@ function snapshot(s: AppState): Snapshot {
     plot: s.plot,
     structures: s.structures,
     site: s.site,
+    photos: s.photos,
     selectedId: s.selectedId,
     selectedStructureId: s.selectedStructureId,
   };
@@ -61,6 +64,7 @@ function restore(snap: Snapshot) {
     plot: snap.plot,
     structures: snap.structures,
     site: snap.site,
+    photos: snap.photos,
     // The selection may name a plant that no longer exists on this side of the
     // edit, which would leave a highlight round nothing.
     selectedId: snap.plants.some((p) => p.id === snap.selectedId) ? snap.selectedId : null,

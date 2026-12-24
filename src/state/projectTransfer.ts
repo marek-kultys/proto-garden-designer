@@ -1,4 +1,5 @@
-import { makeProjectFile, parseProjectFile, type Design, type LoadResult } from './projectFile';
+import { keepPhoto, photoFromText, photoToText, readPhoto } from './photoStore';
+import { makeProjectFile, parseProjectFile, type Design, type LoadResult, type StoredPhoto } from './projectFile';
 
 /**
  * Moving a design between devices, as a file.
@@ -19,9 +20,13 @@ import { makeProjectFile, parseProjectFile, type Design, type LoadResult } from 
 /**
  * Refuse implausibly large files rather than parsing them.
  *
- * A whole design is a few kilobytes; a hundred is a few hundred. Anything past
- * this is not a garden, and reading it would freeze the tab before the parser
- * ever got the chance to reject it.
+ * A whole design is a few kilobytes, and four site photographs add up to three
+ * or four million more. Anything past this is not a garden, and reading it would
+ * freeze the tab before the parser ever got the chance to reject it.
+ *
+ * It is also why photographs are kept small rather than this being raised: a
+ * build from before there were photographs has this same limit, and has to go on
+ * opening files that carry them.
  */
 const MAX_BYTES = 5_000_000;
 
@@ -160,7 +165,40 @@ function saveViaLink(filename: string, contents: string | Blob): ExportResult {
 }
 
 export async function exportProjectFile(name: string, design: Design): Promise<ExportResult> {
-  return saveFile(suggestFilename(name), serialiseProject(name, design, new Date()));
+  const carried = await withPictures(design);
+  return saveFile(suggestFilename(name), serialiseProject(name, carried, new Date()));
+}
+
+/** The design with its photographs in it, for a file that has to stand alone. */
+async function withPictures(design: Design): Promise<Design> {
+  if (design.photos === undefined) return design;
+  const photos: StoredPhoto[] = [];
+  for (const photo of design.photos) {
+    const picture = await readPhoto(photo.id);
+    photos.push(picture === null ? photo : { ...photo, image: await photoToText(picture) });
+  }
+  return { ...design, photos };
+}
+
+/**
+ * Take the photographs out of a file that has arrived and keep them here.
+ *
+ * Each gets a new name. The one in the file was made up on another machine, and
+ * a file anybody can edit must not be able to replace a photograph of ours.
+ */
+async function adoptPictures(result: LoadResult): Promise<LoadResult> {
+  if (!result.ok || result.design.photos === undefined) return result;
+  const { photos: arrived, ...rest } = result.design;
+  const photos: StoredPhoto[] = [];
+  for (const { image, ...photo } of arrived) {
+    const picture = image === undefined ? null : photoFromText(image);
+    if (picture !== null) photos.push({ ...photo, id: (await keepPhoto(picture)).id });
+  }
+  return {
+    ...result,
+    design: photos.length > 0 ? { ...rest, photos } : rest,
+    droppedPhotos: result.droppedPhotos + arrived.length - photos.length,
+  };
 }
 
 /** Hand the person a file, by whichever of the two routes this page has. */
@@ -198,5 +236,5 @@ export async function readProjectFromFile(file: File): Promise<LoadResult> {
     return { ok: false, failure: { kind: 'malformed', detail: 'it is not a design file' } };
   }
 
-  return parseProjectFile(parsed);
+  return adoptPictures(parseProjectFile(parsed));
 }

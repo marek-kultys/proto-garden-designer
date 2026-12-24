@@ -2071,3 +2071,93 @@ button.on .project-dot {
 .slope .chips {
   margin-top: 4px;
 }
+
+/* ------------------------------------------------------------- site photos */
+
+.photo-slots {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.photo-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 5px;
+  font-size: 12px;
+  text-align: left;
+}
+
+.photo-slot.on {
+  background: var(--panel);
+  color: var(--ink);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.photo-slot small {
+  color: var(--ink-faint);
+}
+
+.photo-thumb {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  margin-bottom: 3px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--ink-soft);
+}
+
+.photo-thumb canvas {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.photo-aligner canvas {
+  display: block;
+  width: 100%;
+  border-radius: 4px;
+  background: var(--line);
+}
+
+.photo-aligner .hint {
+  margin: 5px 0 8px;
+}
+
+.photo-slider {
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 5px;
+  font-size: 12px;
+}
+
+.photo-slider output {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.photo-slider select {
+  grid-column: 2 / -1;
+}
+
+.photo-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.photo-note {
+  margin: 6px 0;
+  font-size: 12px;
+  color: var(--accent-warm);
+}

@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { saveFile, suggestFilename } from '../state/projectTransfer';
 import { useStore } from '../state/store';
+import { placePhoto, type PlacedPhoto } from '../render/joinPhotos';
+import { photoPixels } from '../render/photoPixels';
+import type { SitePhoto } from '../model/sitePhotos';
+import { readPhoto } from '../state/photoStore';
 import { generatePicture } from '../render3d/generate';
 import { WIDEST_LENS } from '../render3d/space';
 import { useSun } from './useSun';
@@ -10,6 +14,17 @@ type Stage =
   | { at: 'working'; share: number }
   | { at: 'done'; image: Blob; url: string }
   | { at: 'failed'; message: string };
+
+/** The design's photographs, at full size. One that cannot be found is left out. */
+async function openPhotos(photos: SitePhoto[]): Promise<PlacedPhoto[]> {
+  const opened: PlacedPhoto[] = [];
+  for (const photo of photos) {
+    const image = await readPhoto(photo.id);
+    const pixels = image === null ? null : await photoPixels(image, 2048);
+    if (pixels !== null) opened.push(placePhoto(photo, pixels));
+  }
+  return opened;
+}
 
 /**
  * The Generate button on the 360° view, and the picture it makes.
@@ -29,6 +44,7 @@ export function RealisticView() {
   const plants = useStore((s) => s.plants);
   const structures = useStore((s) => s.structures);
   const site = useStore((s) => s.site);
+  const photos = useStore((s) => s.photos);
   const time = useStore((s) => s.time);
   const observer = useStore((s) => s.observer);
   const projectName = useStore((s) => s.projectName);
@@ -46,6 +62,7 @@ export function RealisticView() {
     setSaved(null);
     setStage({ at: 'working', share: 0 });
     const result = await generatePicture({ plot, plants, structures, site, time, observer }, light, {
+      photos: await openPhotos(photos),
       signal: run.signal,
       onProgress: (share) => {
         if (running.current === run) setStage({ at: 'working', share });

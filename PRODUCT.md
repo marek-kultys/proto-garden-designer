@@ -138,6 +138,13 @@ same spot, direction, hour, week and year — to save and show. It is made on th
 machine, sends nothing anywhere, and the same design always gives the same
 picture. The sketch is untouched.
 
+**Site photos** put the real surroundings behind that picture. The designer
+stands in the middle of the plot and takes one photo of each side, facing
+outwards, on the phone's 0.5× lens. The four are joined into one background that
+stands on the boundary of the plot. Each can be turned, moved up or down,
+straightened, and told which lens it was. A side without a photo gets invented
+trees. The three sketch views do not use them.
+
 The trial is there to answer one question: does a customer understand this
 picture more readily than the sketch? If not, it goes.
 
@@ -604,8 +611,25 @@ per-plant page. Cut to keep the focus on the simulation.
   ferns, spires, climbers and trained trees are plainer.
 - **The realistic picture assumes what the app does not know.** Ground is drawn
   as lawn, with bare soil around each plant; a thick wall is pale masonry and a
-  thin one timber; beds are timber-sided. Past the plot there is only grass and
-  sky, because nothing is recorded about the neighbours.
+  thin one timber; beds are timber-sided. Past the plot is a
+  line of trees and scrub in haze.
+- **Site photos are flat, and from another day.** They were taken from one spot,
+  so a fence on the boundary is right from anywhere in the garden, but anything
+  beyond it drifts out of place as the viewer leaves the middle. They are dimmed
+  and warmed for the hour, but their shadows do not move and a July tree stays in
+  leaf behind a January garden. Something close to a corner can show twice where
+  two photos meet. Whatever is above the lawn in a photo stays in it, including
+  what the design would clear.
+- **Site photos show people's homes.** They stay in the browser like everything
+  else, and the location a phone writes into a photo is thrown away. An exported
+  project contains them, because it would be no use without, so whoever is sent
+  the file sees them. The panel says so.
+- **Without site photos, the trees behind the realistic picture are invented.** Nothing is recorded
+  about the neighbours, and with only grass and sky the garden looked as if it
+  stood on a plain. So the trees are kept ordinary and far off, with no roofs or
+  fences to be mistaken for real ones. They follow the seasons but cast no shade
+  on the garden, and they stay the same size through the twenty years. A customer
+  should be told that they are scenery.
 - **The realistic picture is never wider than 90°.** The 360° view can open to
   180° because it bends. A flat picture cannot, so a wider view is cropped to its
   middle, and the picture says so.

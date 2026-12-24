@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { historySlice, type HistorySlice } from './slices/history';
+import { photosSlice, type PhotosSlice } from './slices/photos';
 import { plantsSlice, type PlantsSlice } from './slices/plants';
 import { plotSlice, type PlotSlice } from './slices/plot';
 import { projectsSlice, type ProjectsSlice } from './slices/projects';
@@ -31,6 +32,7 @@ export type AppState = PlotSlice &
   StructuresSlice &
   SelectionSlice &
   SiteSlice &
+  PhotosSlice &
   ViewSlice &
   HistorySlice &
   ProjectsSlice;
@@ -41,6 +43,7 @@ export const useStore = create<AppState>((set, get) => ({
   ...structuresSlice(set, get),
   ...selectionSlice(set, get),
   ...siteSlice(set, get),
+  ...photosSlice(set, get),
   ...viewSlice(set, get),
   ...historySlice(set, get),
   ...projectsSlice(set, get),

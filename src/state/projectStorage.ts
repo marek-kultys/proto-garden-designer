@@ -110,6 +110,34 @@ export function listProjects(): ProjectSummary[] {
   return found.sort((a, b) => b.savedAt.localeCompare(a.savedAt));
 }
 
+/**
+ * Every photograph a saved design names, or null if any of them is unreadable.
+ *
+ * It decides what may be thrown away, so it reads the raw text rather than going
+ * through the parser: a design from a newer build is refused by that, and would
+ * lose its photographs for it.
+ */
+export function namedPhotos(): Set<string> | null {
+  const s = storage();
+  if (s === null) return null;
+  const named = new Set<string>();
+  try {
+    for (let i = 0; i < s.length; i += 1) {
+      const key = s.key(i);
+      if (key === null || !key.startsWith(PREFIX)) continue;
+      const file = JSON.parse(s.getItem(key) ?? 'null') as { design?: { photos?: unknown } } | null;
+      const photos = file?.design?.photos;
+      if (!Array.isArray(photos)) continue;
+      for (const photo of photos as Array<{ id?: unknown } | null>) {
+        if (typeof photo?.id === 'string') named.add(photo.id);
+      }
+    }
+  } catch {
+    return null;
+  }
+  return named;
+}
+
 /** Null when there is nothing stored under that id; otherwise the parse result. */
 export function readProject(id: string): LoadResult | null {
   const s = storage();

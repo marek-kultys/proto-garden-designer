@@ -1,5 +1,6 @@
 import { SPECIES_BY_ID } from '../model/plants';
 import { clampHeight, clampThickness, minimumPoints } from '../model/structures';
+import { clampSetting, SIDES, type SitePhoto } from '../model/sitePhotos';
 import { clampSlopeFall, normaliseSlopeDirection } from '../model/terrain';
 import type { PlantInstance, Plot, Site, Structure, StructureKind, Vec2 } from '../model/types';
 
@@ -57,6 +58,16 @@ export interface Design {
   site: Site;
   /** Walls and raised beds. Added in version 2; absent from version 1 saves. */
   structures: Structure[];
+  /**
+   * Photographs of the surroundings. Absent means none, so there is no new
+   * version: an older build opens the garden and simply does not show them.
+   */
+  photos?: StoredPhoto[];
+}
+
+/** A photograph as saved. Only an exported file carries the picture itself. */
+export interface StoredPhoto extends SitePhoto {
+  image?: string;
 }
 
 export interface ProjectFile {
@@ -94,6 +105,8 @@ export interface LoadSuccess {
   droppedPlants: number;
   /** Walls or beds in the file that were too damaged to rebuild. */
   droppedStructures: number;
+  /** Photographs of the site that could not be brought back. */
+  droppedPhotos: number;
 }
 
 export type LoadResult = LoadSuccess | { ok: false; failure: LoadFailure };
@@ -252,6 +265,33 @@ function parseStructures(v: unknown): { structures: Structure[]; dropped: number
   }
 
   return { structures, dropped };
+}
+
+/** Dropped one at a time, like everything else: a photograph is not the garden. */
+function parsePhotos(v: unknown): { photos: StoredPhoto[]; dropped: number } {
+  if (v === undefined) return { photos: [], dropped: 0 };
+  if (!Array.isArray(v)) return { photos: [], dropped: 1 };
+  const photos: StoredPhoto[] = [];
+  let dropped = 0;
+  for (const raw of v) {
+    const side = isRecord(raw) ? SIDES.find((s) => s === raw.side) : undefined;
+    const id = isRecord(raw) ? nonEmptyString(raw.id) : null;
+    const fov = isRecord(raw) ? finiteNumber(raw.fov) : null;
+    if (!isRecord(raw) || side === undefined || id === null || fov === null || photos.some((p) => p.side === side)) {
+      dropped += 1;
+      continue;
+    }
+    photos.push({
+      side,
+      id,
+      fov: clampSetting('fov', fov),
+      turn: clampSetting('turn', finiteNumber(raw.turn) ?? 0),
+      pitch: clampSetting('pitch', finiteNumber(raw.pitch) ?? 0),
+      roll: clampSetting('roll', finiteNumber(raw.roll) ?? 0),
+      ...(typeof raw.image === 'string' ? { image: raw.image } : {}),
+    });
+  }
+  return { photos, dropped };
 }
 
 interface PlantParse {
@@ -420,14 +460,23 @@ export function parseProjectFile(raw: unknown): LoadResult {
   const built = parseStructures(raw.design.structures);
   if (built === null) return fail({ kind: 'malformed', detail: 'damaged walls and beds' });
 
+  const { photos, dropped: droppedPhotos } = parsePhotos(raw.design.photos);
+
   return {
     ok: true,
     name,
     savedAt,
-    design: { plot, plants: parsed.plants, site, structures: built.structures },
+    design: {
+      plot,
+      plants: parsed.plants,
+      site,
+      structures: built.structures,
+      ...(photos.length > 0 ? { photos } : {}),
+    },
     skipped: parsed.skipped,
     droppedPlants: parsed.dropped,
     droppedStructures: built.dropped,
+    droppedPhotos,
   };
 }
 
@@ -454,9 +503,10 @@ export function describeLosses(losses: {
   skipped: string[];
   droppedPlants?: number;
   droppedStructures?: number;
+  droppedPhotos?: number;
 }): string | null {
   const parts: string[] = [];
-  const { skipped, droppedPlants = 0, droppedStructures = 0 } = losses;
+  const { skipped, droppedPlants = 0, droppedStructures = 0, droppedPhotos = 0 } = losses;
 
   if (skipped.length > 0) {
     const unique = new Set(skipped);
@@ -475,6 +525,11 @@ export function describeLosses(losses: {
   if (droppedStructures > 0) {
     const built = droppedStructures === 1 ? '1 wall or bed' : `${droppedStructures} walls or beds`;
     parts.push(`${built} could not be rebuilt.`);
+  }
+
+  if (droppedPhotos > 0) {
+    const taken = droppedPhotos === 1 ? '1 site photo' : `${droppedPhotos} site photos`;
+    parts.push(`${taken} could not be restored.`);
   }
 
   return parts.length === 0 ? null : parts.join(' ');

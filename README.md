@@ -236,6 +236,28 @@ the results are averaged. The camera shifts by less than a pixel each time, whic
 is also what smooths the leaf edges — so the leaf pictures deliberately carry no
 smaller copies for the distance, which would make far trees go bald.
 
+**An unclipped shrub is several domes, and its shoots point outwards** —
+[`src/render3d/plant.ts`](src/render3d/plant.ts). The obvious way, one dome with
+leaves laid on it, gives a boulder with leaves on. Softness comes from the hollows
+between the domes and from shoots starting at different depths, the deep ones
+darker. Clipped plants keep the single smooth surface, because that is what shears
+make.
+
+**Site photos are stored apart from the designs that use them** —
+[`src/state/photoStore.ts`](src/state/photoStore.ts). `localStorage` holds about
+five megabytes for the whole app and four photos take half of it, so they go in
+IndexedDB and a design only names them. That also keeps them out of the undo
+history and the unsaved-changes check, both of which handle the whole design on
+every edit. An export puts them back in. They are kept small enough that a file
+with four stays under the import limit of builds from before there were photos.
+
+**Site photos stand on the edge of the plot, not on the horizon** —
+[`src/render3d/surroundings.ts`](src/render3d/surroundings.ts). On the horizon
+they are right only from where they were taken, and a boundary fence would follow
+the viewer about. The panel's preview and the finished picture are joined by the
+same code, [`src/render/joinPhotos.ts`](src/render/joinPhotos.ts), so lining one up
+lines up the other.
+
 **Three.js is the largest thing in the file** — about 585 kB of the 1.3 MB single
 file, for one button. That was accepted knowingly: the realistic picture is what a
 customer sees. It is only ever imported from [`src/render3d`](src/render3d), so if
@@ -340,6 +362,7 @@ node scripts/check-mobile.mjs   http://localhost:4173 screenshots  # the documen
 node scripts/check-panorama.mjs http://localhost:4173 screenshots  # turning must change what is in front of you
 node scripts/check-editing.mjs  http://localhost:4173 screenshots  # duplicate-in-place, eye height, hover states
 node scripts/check-habits.mjs   http://localhost:4173 screenshots  # every plant shape actually draws
+node scripts/check-photos.mjs   http://localhost:4173              # site photos survive a reload and travel in a file
 node scripts/check-library.mjs  http://localhost:4173              # portraits are drawn late, but never late enough to see
 node scripts/check-drawing.mjs  http://localhost:4173              # the drawing, against docs/golden
 node scripts/readme-images.mjs  http://localhost:4173 docs/img     # the images in this file

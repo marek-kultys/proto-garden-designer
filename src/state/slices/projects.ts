@@ -40,7 +40,15 @@ const EMPTY_FINGERPRINT = JSON.stringify({
  * be a surprise rather than a restoration.
  */
 export function currentDesign(s: AppState): Design {
-  return { plot: s.plot, plants: s.plants, site: s.site, structures: s.structures };
+  return {
+    plot: s.plot,
+    plants: s.plants,
+    site: s.site,
+    structures: s.structures,
+    // Left out rather than empty, so that a garden without photographs is saved
+    // exactly as it was before there were any.
+    ...(s.photos.length > 0 ? { photos: s.photos } : {}),
+  };
 }
 
 /**
@@ -86,6 +94,7 @@ function applyDesign(
     plants,
     structures: design.structures,
     site: design.site,
+    photos: design.photos ?? [],
     selectedId: null,
     selectedStructureId: null,
     // The sight line and the eye were placed for whatever plot was here before
@@ -139,6 +148,7 @@ export const projectsSlice: SliceOf<ProjectsSlice> = (set, get) => ({
       plants: [],
       structures: [],
       site: DEFAULT_SITE,
+      photos: [],
       selectedId: null,
       selectedStructureId: null,
       sightLine: { a: { x: 0.5, y: 5 }, b: { x: 13.5, y: 5 } },

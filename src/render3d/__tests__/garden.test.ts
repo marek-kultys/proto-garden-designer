@@ -4,6 +4,7 @@ import { rectanglePlot } from '../../model/geometry';
 import { plantState } from '../../model/plantState';
 import { angleDelta, bearingOf, eyeElevation, type Observer } from '../../model/panorama';
 import type { PlantInstance, Site, Structure } from '../../model/types';
+import { CLEARING } from '../backdrop';
 import { boundsOf } from '../mesh';
 import { allMeshes, emptyMeshes, growPlant } from '../plant';
 import { buildGarden, type GardenView } from '../scene';
@@ -77,6 +78,19 @@ describe('every plant in the library can be grown', () => {
     expect(wide).toBeLessThan(spread * 1.3 + 0.15);
   });
 
+  // Bare branches are grown by different rules from leaves, and can outgrow the
+  // plan without the test above noticing.
+  it('keeps every plant to its size in midwinter too', () => {
+    const over = SPECIES.flatMap(({ id }) => {
+      const { box, state } = grown(id, 15);
+      if (box === null) return [];
+      const wide = Math.max(box.max[0] - box.min[0], box.max[2] - box.min[2]);
+      const fits = wide < state.size.spread * 1.3 + 0.15 && box.max[1] < state.size.height * 1.2 + 0.12;
+      return fits ? [] : [`${id}: ${wide.toFixed(2)} wide for ${state.size.spread.toFixed(2)}`];
+    });
+    expect(over).toEqual([]);
+  });
+
   it('contains no broken numbers', () => {
     for (const id of ['betula-jacquemontii', 'taxus-baccata', 'miscanthus-indianerin']) {
       for (const mesh of allMeshes(grown(id, 180).out)) {
@@ -132,6 +146,47 @@ describe('where things stand', () => {
     const { ground } = buildGarden(view({ site: { ...SITE, slopeFall: 2, slopeDirection: 180 } }), 0);
     // Falling south, which is down the page.
     expect(groundHeight(ground, 7, 0) - groundHeight(ground, 7, 10)).toBeCloseTo(2, 5);
+  });
+});
+
+describe('the trees beyond the garden', () => {
+  const backdrop = (over: Partial<GardenView> = {}) => buildGarden(view(over), 0).backdrop;
+  const leafCount = (doy: number) =>
+    Object.values(backdrop({ time: { doy, hour: 13, year: 10 } }).leaves).reduce((n, m) => n + m.vertexCount, 0);
+
+  it('stand well clear of the plot, whichever way you look', () => {
+    for (const heading of [0, 90, 180, 270]) {
+      let nearest = Infinity;
+      for (const mesh of allMeshes(backdrop({ observer: { ...OBSERVER, heading } }))) {
+        const p = mesh.positions.taken();
+        for (let i = 0; i < p.length; i += 3) {
+          const dx = Math.max(0 - p[i], 0, p[i] - 14);
+          const dz = Math.max(0 - p[i + 2], 0, p[i + 2] - 10);
+          nearest = Math.min(nearest, Math.hypot(dx, dz));
+        }
+      }
+      expect(nearest).toBeGreaterThan(CLEARING / 2);
+      expect(nearest).toBeLessThan(CLEARING * 2);
+    }
+  });
+
+  it('keep the seasons', () => {
+    expect(leafCount(190)).toBeGreaterThan(1000);
+    expect(leafCount(15)).toBe(0);
+    expect(backdrop({ time: { doy: 15, hour: 13, year: 10 } }).wood.empty).toBe(false);
+  });
+
+  it('are the same trees every time, and never flower', () => {
+    const a = backdrop({ time: { doy: 135, hour: 13, year: 10 } });
+    const b = backdrop({ time: { doy: 135, hour: 13, year: 10 } });
+    expect(a.wood.positions.taken()).toEqual(b.wood.positions.taken());
+    expect(Object.values(a.blooms).every((m) => m.empty)).toBe(true);
+  });
+
+  it('do not grow with the design, being no part of it', () => {
+    const early = backdrop({ time: { doy: 190, hour: 13, year: 1 } }).wood.positions.taken();
+    const late = backdrop({ time: { doy: 190, hour: 13, year: 20 } }).wood.positions.taken();
+    expect(early).toEqual(late);
   });
 });
 

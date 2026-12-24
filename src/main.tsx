@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client';
 import App from './App';
 import { useStore } from './state/store';
 import { applyChrome } from './render/chrome';
+import { clearAbandoned } from './state/photoStore';
+import { namedPhotos } from './state/projectStorage';
 import './styles.css';
 
 // Exposed so the screenshot harness can set up an identical design every run
@@ -32,6 +34,10 @@ if (root === null) {
 
 // Before the first render, so the first paint is already the right colour.
 applyChrome(document.documentElement);
+
+// Photographs added to a garden that was never saved, from a week or more ago.
+const named = namedPhotos();
+if (named !== null) void clearAbandoned(named);
 
 createRoot(root).render(
   <StrictMode>

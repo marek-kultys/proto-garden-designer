@@ -119,6 +119,7 @@ const checks = [
   ['check-mobile', [url, 'screenshots']],
   ['check-panorama', [url, 'screenshots']],
   ['check-library', [url]],
+  ['check-photos', [url, 'screenshots']],
   ['check-singlefile', []],
   ['check-narrow', []],
   ['check-artifact', []],
