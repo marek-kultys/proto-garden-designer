@@ -131,6 +131,37 @@ away can hide a tree twenty metres off. Eye level is adjustable, from a
 seven-year-old to a tall adult, with a separate ground offset for a raised
 terrace or an upstairs window.
 
+#### Generate a realistic view (prototype)
+
+The sketch is fast to design against but asks the viewer to imagine the real
+thing — fine for the designer, a lot to ask of a customer. **Generate**, on the
+360° view, renders the same viewpoint and moment once, at asset resolution, in a
+richer style: plants as soft shaded masses with a sunlit side, shadows pooled on
+the ground, haze with distance, a fuller sky. It opens over the live view with
+**Save image**; the working sketch underneath is untouched.
+
+It is built on the same ground truth as the sketch — the same plant skeletons,
+sizes, seasonal state and light — so it invents nothing, and the same finished
+design gives the same image every time. Everything is drawn on the machine;
+nothing is sent anywhere.
+
+What it is, and is not:
+
+- **An illustration, not a photograph.** This is the ceiling of drawing it
+  ourselves (option A of the realism work). It narrows the gap a customer has to
+  bridge; it does not close it. A photoreal route was considered and set aside
+  because it would have to send the design to a service and could quietly draw
+  the wrong plant — see the realism options discussion.
+- **The common masses get the rich treatment** — trees, broadleaf shrubs and
+  clipped columns. Grasses, ferns, spires, climbers and the trained forms still
+  render as the sketch under the same light, so the scene is coherent while the
+  first pass is judged. Extending the set is the obvious next step.
+- **The ground is drawn as lawn.** The app does not model what the ground is
+  made of, so a courtyard of stone or gravel would read wrong.
+- **Saving the image uses the browser's download.** Inside the published
+  artifact's sandbox that is inert, as file export is; right-click the image to
+  save it there, or wire it to the host download step later.
+
 ### The plant library
 
 The library is searchable by common name, Latin name, genus or family, each

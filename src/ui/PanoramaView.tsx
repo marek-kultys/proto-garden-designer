@@ -23,10 +23,16 @@ export interface PanoramaViewProps {
  * uses, so a feature stays under your finger as you swing round — the thing that
  * makes it feel like turning your head rather than scrubbing a slider.
  */
+/** The long edge of a generated asset, in pixels: crisp enough to show a client. */
+const ASSET_LONG_EDGE = 1600;
+
 export function PanoramaView({ width, height }: PanoramaViewProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const dragging = useRef<{ x: number; y: number; heading: number; pitch: number } | null>(null);
   const [hint, setHint] = useState(true);
+  /** The generated realistic image as a data URL, shown over the live view. */
+  const [render, setRender] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const plot = useStore((s) => s.plot);
   const plants = useStore((s) => s.plants);
@@ -84,6 +90,57 @@ export function PanoramaView({ width, height }: PanoramaViewProps) {
   useEffect(() => {
     setRenderedFov(fov);
   }, [fov, setRenderedFov]);
+
+  /**
+   * Render the current viewpoint and moment in the realistic style, offscreen,
+   * at asset resolution — the same composition, drawn once for a customer. The
+   * live canvas is left exactly as it is underneath.
+   */
+  const generate = () => {
+    setBusy(true);
+    // Two frames, so the "Generating…" label actually paints before the (brief
+    // but synchronous) render blocks the thread.
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        try {
+          const scale = ASSET_LONG_EDGE / Math.max(width, height);
+          const w = Math.round(width * scale);
+          const h = Math.round(height * scale);
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            drawPanorama(ctx, w, h, {
+              plot,
+              plants,
+              structures,
+              site,
+              time,
+              light,
+              observer,
+              selectedId,
+              selectedStructureId,
+              style: 'realistic',
+            });
+            setRender(canvas.toDataURL('image/png'));
+          }
+        } finally {
+          setBusy(false);
+        }
+      }),
+    );
+  };
+
+  const saveRender = () => {
+    if (render === null) return;
+    const a = document.createElement('a');
+    a.href = render;
+    a.download = 'garden-view.png';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  };
 
   return (
     <>
@@ -171,6 +228,28 @@ export function PanoramaView({ width, height }: PanoramaViewProps) {
           Centre
         </button>
       </div>
+
+      <button
+        className="pano-generate"
+        onClick={generate}
+        disabled={busy}
+        title="Render this viewpoint in a realistic style, for showing a customer"
+      >
+        {busy ? 'Generating…' : 'Generate realistic view'}
+      </button>
+
+      {render !== null && (
+        <div className="pano-render" role="dialog" aria-label="Realistic view">
+          <img src={render} alt="A realistic view of the garden from this viewpoint" />
+          <div className="pano-render-bar">
+            <span>Realistic preview — an artist's impression, drawn from your design</span>
+            <div className="pano-render-actions">
+              <button onClick={saveRender}>Save image</button>
+              <button onClick={() => setRender(null)}>Close</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {hint && <div className="pano-hint">Drag to look around and up · move the eye on the plan</div>}
     </>

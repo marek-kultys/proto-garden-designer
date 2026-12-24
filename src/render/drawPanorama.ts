@@ -39,6 +39,14 @@ export interface PanoramaScene {
   observer: Observer;
   selectedId: string | null;
   selectedStructureId: string | null;
+  /**
+   * Which convention to draw in. 'sketch' (the default) is the fast live view;
+   * 'realistic' is the richer one the Generate button produces — soft shaded
+   * masses, ground shadows, a fuller sky, and no on-screen furniture (compass,
+   * plot edge, selection). See `realistic.ts`. Left unset, nothing changes, so
+   * the live view and its reference images are untouched.
+   */
+  style?: 'sketch' | 'realistic';
 }
 
 import {
@@ -52,6 +60,15 @@ import {
   type PanoramaFace,
   type PanoramaTop,
 } from './structure';
+import {
+  REALISTIC_HABITS,
+  contactShadow,
+  realisticGround,
+  realisticPlant,
+  realisticSky,
+  vignette,
+  type SkyCloud,
+} from './realistic';
 
 const DEG = Math.PI / 180;
 
@@ -78,10 +95,22 @@ export function drawPanorama(
    */
   const eye = eyeElevation(observer) + groundAt(terrain, observer);
 
-  drawSky(ctx, width, horizonY, light);
-  drawGround(ctx, width, height, horizonY, light);
+  const realistic = scene.style === 'realistic';
+  // Where the sun is across the picture, so a plant knows which of its shoulders
+  // the light is on and which way to throw its shadow.
+  const sunX = width / 2 + angleDelta(observer.heading, light.azimuth) * pxPerDeg;
+
+  if (realistic) {
+    realisticSky(ctx, width, horizonY, light, skyClouds(observer, fov, pxPerDeg, width, horizonY));
+    realisticGround(ctx, width, height, horizonY, light);
+  } else {
+    drawSky(ctx, width, horizonY, light);
+    drawGround(ctx, width, height, horizonY, light);
+  }
   drawSun(ctx, scene, fov, width, pxPerDeg, horizonY);
-  drawPlotEdge(ctx, scene, fov, pxPerDeg, width, horizonY);
+  // On-screen furniture — the plot edge and, below, the compass — is left out of
+  // the realistic render: it is a customer asset, not a working view.
+  if (!realistic) drawPlotEdge(ctx, scene, fov, pxPerDeg, width, horizonY);
 
   // Far to near, so a nearby shrub genuinely hides the tree behind it.
   const visible = scene.plants
@@ -134,7 +163,7 @@ export function drawPanorama(
         eye,
         groundHeight: baseHeightOf(entry.value.structure, ground),
         light,
-        selected: scene.selectedStructureId === entry.value.structure.id,
+        selected: !realistic && scene.selectedStructureId === entry.value.structure.id,
         project,
       });
       continue;
@@ -148,7 +177,7 @@ export function drawPanorama(
         eye,
         groundHeight: baseHeightOf(entry.value.structure, ground),
         light,
-        selected: scene.selectedStructureId === entry.value.structure.id,
+        selected: !realistic && scene.selectedStructureId === entry.value.structure.id,
         project,
       });
       continue;
@@ -162,7 +191,7 @@ export function drawPanorama(
         eye,
         groundHeight: baseHeightOf(entry.value.structure, ground),
         light,
-        selected: scene.selectedStructureId === entry.value.structure.id,
+        selected: !realistic && scene.selectedStructureId === entry.value.structure.id,
         project,
       });
       continue;
@@ -196,28 +225,48 @@ export function drawPanorama(
     if (heightPx < 1.5) continue;
 
     const dc = { ctx, light, pxPerM: heightPx / Math.max(0.05, item.size.height) };
+    const form = getForm(item.species, item.plant.seed);
 
     ctx.save();
     // Air between you and a distant plant lightens it and takes out contrast.
     const haze = Math.min(0.5, distance / 90);
     ctx.globalAlpha = 1 - haze * 0.55;
-    drawPlantElevation(
-      dc,
-      item.species,
-      getForm(item.species, item.plant.seed),
-      phase,
-      item.size,
-      x,
-      baseY,
-      phase.flowerAge,
-      scene.selectedId === item.plant.id,
-    );
+
+    if (realistic) {
+      const sunSign = Math.sign(sunX - x) || 1;
+      contactShadow(ctx, x, baseY, item.size.spread * dc.pxPerM, light, sunSign);
+      if (REALISTIC_HABITS.has(item.species.habit)) {
+        realisticPlant(dc, item.species, form, phase, item.size, x, baseY, phase.flowerAge, sunSign);
+      } else {
+        // Not yet drawn in the richer style — the sketch, under the same light.
+        drawPlantElevation(dc, item.species, form, phase, item.size, x, baseY, phase.flowerAge, false);
+      }
+    } else {
+      drawPlantElevation(
+        dc,
+        item.species,
+        form,
+        phase,
+        item.size,
+        x,
+        baseY,
+        phase.flowerAge,
+        scene.selectedId === item.plant.id,
+      );
+    }
     ctx.restore();
   }
 
-  drawCompass(ctx, width, horizonY, observer, fov, pxPerDeg, light);
+  if (realistic) vignette(ctx, width, height);
+  if (!realistic) drawCompass(ctx, width, horizonY, observer, fov, pxPerDeg, light);
 
-  if (visible.length === 0 && faces.length === 0 && tops.length === 0 && beds.length === 0) {
+  if (
+    !realistic &&
+    visible.length === 0 &&
+    faces.length === 0 &&
+    tops.length === 0 &&
+    beds.length === 0
+  ) {
     ctx.fillStyle = inkColour(light, 0.6);
     ctx.font = '12px ui-sans-serif, system-ui, sans-serif';
     ctx.textAlign = 'center';
@@ -229,6 +278,39 @@ export function drawPanorama(
       horizonY - 24,
     );
   }
+}
+
+/**
+ * A few clouds for the realistic sky, fixed to compass bearings so they hold
+ * still against the horizon as the viewer turns. Only those currently in view
+ * are returned. Deterministic: the set and their heights never change, so the
+ * same design renders the same sky.
+ */
+function skyClouds(
+  observer: Observer,
+  fov: number,
+  pxPerDeg: number,
+  width: number,
+  horizonY: number,
+): SkyCloud[] {
+  const seeds = [
+    { bearing: 18, up: 0.62, r: 0.1 },
+    { bearing: 96, up: 0.42, r: 0.14 },
+    { bearing: 168, up: 0.55, r: 0.09 },
+    { bearing: 243, up: 0.35, r: 0.13 },
+    { bearing: 312, up: 0.5, r: 0.11 },
+  ];
+  const clouds: SkyCloud[] = [];
+  for (const s of seeds) {
+    const offset = angleDelta(observer.heading, s.bearing);
+    if (Math.abs(offset) > fov / 2 + 20) continue;
+    clouds.push({
+      x: width / 2 + offset * pxPerDeg,
+      y: horizonY * (1 - s.up),
+      r: Math.max(24, width * s.r),
+    });
+  }
+  return clouds;
 }
 
 function drawSky(
