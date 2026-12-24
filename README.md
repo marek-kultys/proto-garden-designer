@@ -395,7 +395,21 @@ the one to give an output directory unless you mean to replace them.
 Each check takes `[url|file] [outDir]`, and needs the browser installed once with
 `npx playwright install chromium`.
 
-### The advisories `npm audit` used to report, and why it reports none
+### What `npm audit` reports, and what to do about it
+
+Nothing, when last checked on 24 December 2026. That is a date and not a promise:
+advisories are published against versions already installed, so a clean report
+goes stale without anything here changing. It happened that month, when two
+appeared in Vitest and `source-map-js`. Both were in the tools that build and test
+the app and never in the app itself, and a plain `npm audit fix` cleared them with
+minor updates.
+
+So: run it whenever dependencies are touched. `npm audit --omit=dev` says whether
+anything reaches the people using the app, which is the question that decides how
+quickly to act. Take the plain fix, then run `npm run verify` and
+`npm run check:browser`, because it can move the tool that builds the file testers
+receive. Do not reach for `--force` without reading what it would downgrade, for
+the reason below.
 
 Until October 2026 this said that `npm audit` found three high-severity
 advisories — one fault counted three times: `braces` is vulnerable to
@@ -420,9 +434,8 @@ Its output is otherwise the same: byte-identical JavaScript, byte-identical CSS
 apart from a `/*$vite$:1*/` marker the plugin left behind, and two redundant
 attributes dropped from the tags.
 
-What would change the picture now: any advisory at all, since there are none to
-tune out. One touching `react`, `react-dom` or `zustand` would be in the app
-itself rather than on the machine that builds it, and would need acting on
+An advisory touching `react`, `react-dom`, `three` or `zustand` would be in the
+app itself rather than on the machine that builds it, and would need acting on
 rather than recording.
 
 ## Deploying
