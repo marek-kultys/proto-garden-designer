@@ -14,9 +14,11 @@ import './styles.css';
 // It is exposed in every build, not only in development, because the checks run
 // against the built app and the single file testers receive — which also means
 // anyone who opens the console can rewrite the design. That is deliberate and
-// costs nothing in a prototype with no accounts, no storage beyond the tab and
-// no network; it is written up in PRODUCT.md under *Known trade-offs*, together
-// with what would have to change first if this ever grew either.
+// costs nothing in a prototype with no accounts and no network: saved projects
+// and site photos are kept in this browser, where the console could reach them
+// without any help from here. It is written up in PRODUCT.md under *Known
+// trade-offs*, together with what would have to change first if this ever grew
+// a login or a server.
 declare global {
   interface Window {
     gardenStore: typeof useStore;
