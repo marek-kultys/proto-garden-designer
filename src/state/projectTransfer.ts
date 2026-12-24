@@ -28,13 +28,13 @@ const MAX_BYTES = 5_000_000;
 export const FILE_EXTENSION = '.json';
 
 /** A filename that survives every OS: lowercase, hyphenated, nothing exotic. */
-export function suggestFilename(projectName: string): string {
+export function suggestFilename(projectName: string, extension = FILE_EXTENSION): string {
   const stem = projectName
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 60);
-  return `${stem.length > 0 ? stem : 'garden'}${FILE_EXTENSION}`;
+  return `${stem.length > 0 ? stem : 'garden'}${extension}`;
 }
 
 /** The exact bytes written to the file. Pure, so the format can be tested. */
@@ -75,7 +75,7 @@ export type ExportResult =
  * not, and never claim to have saved anything unless one of them said so.
  */
 interface DownloadsCapability {
-  save: (request: { filename: string; data: string }) => Promise<{ status: string }>;
+  save: (request: { filename: string; data: string | Blob }) => Promise<{ status: string }>;
 }
 
 function looksLikeDownloads(value: unknown): value is DownloadsCapability {
@@ -132,16 +132,17 @@ function describeSaveFailure(error: unknown): { reason: ExportFailure; detail: s
         detail: 'A save is already waiting to be confirmed. Try again in a moment.',
       };
     case 'too_large':
-      return { reason: 'too-large', detail: 'That design is too large to export.' };
+      return { reason: 'too-large', detail: 'That file is too large to save.' };
     default:
       return { reason: 'unavailable', detail: 'This page is not allowed to save files.' };
   }
 }
 
 /** The ordinary-web-page route: a link the browser follows. */
-function saveViaLink(filename: string, text: string): ExportResult {
+function saveViaLink(filename: string, contents: string | Blob): ExportResult {
   try {
-    const blob = new Blob([text], { type: 'application/json' });
+    const blob =
+      typeof contents === 'string' ? new Blob([contents], { type: 'application/json' }) : contents;
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -159,20 +160,22 @@ function saveViaLink(filename: string, text: string): ExportResult {
 }
 
 export async function exportProjectFile(name: string, design: Design): Promise<ExportResult> {
-  const filename = suggestFilename(name);
-  const text = serialiseProject(name, design, new Date());
+  return saveFile(suggestFilename(name), serialiseProject(name, design, new Date()));
+}
 
+/** Hand the person a file, by whichever of the two routes this page has. */
+export async function saveFile(filename: string, contents: string | Blob): Promise<ExportResult> {
   const host = await downloadsCapability();
   if (host !== null) {
     try {
-      await host.save({ filename, data: text });
+      await host.save({ filename, data: contents });
       return { ok: true, filename };
     } catch (error) {
       return { ok: false, ...describeSaveFailure(error) };
     }
   }
 
-  return saveViaLink(filename, text);
+  return saveViaLink(filename, contents);
 }
 
 /** Read a chosen file and put it through the ordinary guarded load boundary. */

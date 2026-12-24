@@ -64,7 +64,7 @@ export interface GenerateOptions {
 }
 
 export type Generated =
-  | { ok: true; image: string }
+  | { ok: true; image: Blob }
   | { ok: false; reason: 'unsupported' | 'cancelled' | 'failed'; detail: string };
 
 function geometryOf(m: Mesh3): BufferGeometry {
@@ -418,7 +418,9 @@ export async function generatePicture(
     renderer.setRenderTarget(null);
     renderer.autoClear = true;
     renderer.render(develop, flat);
-    return { ok: true, image: canvas.toDataURL('image/png') };
+    const image = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/png'));
+    if (image === null) return { ok: false, reason: 'failed', detail: 'the image could not be written' };
+    return { ok: true, image };
   } catch (error) {
     return { ok: false, reason: 'failed', detail: error instanceof Error ? error.message : String(error) };
   } finally {

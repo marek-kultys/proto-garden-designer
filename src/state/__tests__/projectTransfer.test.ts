@@ -114,6 +114,29 @@ describe('the exported file', () => {
     vi.unstubAllGlobals();
   });
 
+  it('hands a picture to the host as it is, under the garden\'s own name', async () => {
+    const saved: { filename: string; data: unknown }[] = [];
+    vi.stubGlobal('window', {
+      claude: {
+        use: async () => ({
+          save: async (request: { filename: string; data: unknown }) => {
+            saved.push(request);
+            return { status: 'saved' };
+          },
+        }),
+      },
+    });
+    vi.resetModules();
+    const fresh = await import('../projectTransfer');
+    const picture = new Blob(['not really a png'], { type: 'image/png' });
+
+    const result = await fresh.saveFile(fresh.suggestFilename('Back garden', '.png'), picture);
+
+    expect(result.ok).toBe(true);
+    expect(saved).toEqual([{ filename: 'back-garden.png', data: picture }]);
+    vi.unstubAllGlobals();
+  });
+
   /**
    * Each of these carries a reason the caller can branch on. The dialog used to
    * tell a plain "no" from a real fault by comparing the message text against a

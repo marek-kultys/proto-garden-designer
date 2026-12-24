@@ -803,11 +803,9 @@ select {
 }
 
 .picture-save {
-  padding: 6px 11px;
-  border-radius: var(--radius);
   background: var(--accent);
+  border-color: var(--accent);
   color: #fff;
-  text-decoration: none;
 }
 
 .elevation-wrap canvas {

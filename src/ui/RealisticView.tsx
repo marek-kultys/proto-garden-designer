@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { saveFile, suggestFilename } from '../state/projectTransfer';
 import { useStore } from '../state/store';
 import { generatePicture } from '../render3d/generate';
 import { WIDEST_LENS } from '../render3d/space';
@@ -7,7 +8,7 @@ import { useSun } from './useSun';
 type Stage =
   | { at: 'idle' }
   | { at: 'working'; share: number }
-  | { at: 'done'; image: string }
+  | { at: 'done'; image: Blob; url: string }
   | { at: 'failed'; message: string };
 
 /**
@@ -20,6 +21,8 @@ type Stage =
  */
 export function RealisticView() {
   const [stage, setStage] = useState<Stage>({ at: 'idle' });
+  /** What came of the last save, when it is something worth saying. */
+  const [saved, setSaved] = useState<string | null>(null);
   const running = useRef<AbortController | null>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const plot = useStore((s) => s.plot);
@@ -28,6 +31,7 @@ export function RealisticView() {
   const site = useStore((s) => s.site);
   const time = useStore((s) => s.time);
   const observer = useStore((s) => s.observer);
+  const projectName = useStore((s) => s.projectName);
   const { light } = useSun();
 
   const close = () => {
@@ -39,6 +43,7 @@ export function RealisticView() {
   const generate = async () => {
     const run = new AbortController();
     running.current = run;
+    setSaved(null);
     setStage({ at: 'working', share: 0 });
     const result = await generatePicture({ plot, plants, structures, site, time, observer }, light, {
       signal: run.signal,
@@ -48,13 +53,26 @@ export function RealisticView() {
     });
     // Closed, or started again, while this one was still being made.
     if (running.current !== run) return;
-    if (result.ok) setStage({ at: 'done', image: result.image });
+    if (result.ok) setStage({ at: 'done', image: result.image, url: URL.createObjectURL(result.image) });
     else if (result.reason === 'unsupported')
       setStage({ at: 'failed', message: 'This browser cannot draw in 3D, so there is no picture to show. The design is unaffected.' });
     else setStage({ at: 'failed', message: `The picture could not be finished (${result.detail}). The design is unaffected.` });
   };
 
+  // Through the same door as exporting a design: a plain download link does
+  // nothing at all inside a published artifact, and says nothing about it.
+  const save = async (image: Blob) => {
+    const result = await saveFile(suggestFilename(projectName, '.png'), image);
+    setSaved(result.ok || result.reason === 'cancelled' ? null : result.detail);
+  };
+
   useEffect(() => () => running.current?.abort(), []);
+
+  const url = stage.at === 'done' ? stage.url : null;
+  useEffect(() => {
+    if (url === null) return;
+    return () => URL.revokeObjectURL(url);
+  }, [url]);
 
   const open = stage.at !== 'idle';
   useEffect(() => {
@@ -88,18 +106,19 @@ export function RealisticView() {
               <p role="status">Making the picture… {Math.round(stage.share * 100)}%</p>
             )}
             {stage.at === 'failed' && <p role="alert">{stage.message}</p>}
-            {stage.at === 'done' && <img src={stage.image} alt="The garden from this viewpoint, in 3D" />}
+            {stage.at === 'done' && <img src={stage.url} alt="The garden from this viewpoint, in 3D" />}
           </div>
           <div className="picture-bar">
             <span>
-              An impression, not a photograph.
-              {observer.fov > WIDEST_LENS &&
+              {saved ?? 'An impression, not a photograph.'}
+              {saved === null &&
+                observer.fov > WIDEST_LENS &&
                 ` Shows ${WIDEST_LENS}° of your ${Math.round(observer.fov)}° view, the widest a flat picture can be without stretching.`}
             </span>
             {stage.at === 'done' && (
-              <a className="picture-save" href={stage.image} download="garden.png">
+              <button className="picture-save" onClick={() => void save(stage.image)}>
                 Save image
-              </a>
+              </button>
             )}
             <button ref={closeButton} onClick={close}>
               {stage.at === 'working' ? 'Cancel' : 'Close'}

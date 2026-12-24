@@ -236,11 +236,10 @@ the results are averaged. The camera shifts by less than a pixel each time, whic
 is also what smooths the leaf edges — so the leaf pictures deliberately carry no
 smaller copies for the distance, which would make far trees go bald.
 
-**Three.js is described by hand** —
-[`src/render3d/three.d.ts`](src/render3d/three.d.ts). It ships no types, and the
-published ones bring six further packages with them. If 3D outlives its trial,
-replace that file with `@types/three`. Three.js adds about 585 kB to the single
-file, which is most of why it is worth deciding on rather than drifting into.
+**Three.js is the largest thing in the file** — about 585 kB of the 1.3 MB single
+file, for one button. That was accepted knowingly: the realistic picture is what a
+customer sees. It is only ever imported from [`src/render3d`](src/render3d), so if
+the trial fails, deleting that folder and `RealisticView.tsx` takes it all out.
 
 ## Verification
 
