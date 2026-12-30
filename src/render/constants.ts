@@ -1,3 +1,5 @@
+import { clamp } from '../model/numbers';
+
 /**
  * How deep a slice the elevation strip shows, in metres, measured across the
  * sight line — half of it either side.
@@ -12,7 +14,7 @@ export const DEFAULT_SLICE_DEPTH = 5;
 
 /** Metres either side of the line, which is what the geometry actually wants. */
 export function sliceHalfWidth(depth: number): number {
-  return Math.max(SLICE_DEPTH_RANGE.min, Math.min(SLICE_DEPTH_RANGE.max, depth)) / 2;
+  return clamp(depth, SLICE_DEPTH_RANGE.min, SLICE_DEPTH_RANGE.max) / 2;
 }
 
 /** Minimum vertical extent the elevation strip is scaled for, in metres. */

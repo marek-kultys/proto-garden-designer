@@ -1,3 +1,4 @@
+import { clamp } from './numbers';
 import type { Structure, Vec2 } from './types';
 
 /**
@@ -62,7 +63,7 @@ function cornerCount(rx: number, ry: number): number {
   // that shows its corners.
   const perimeter = Math.PI * (3 * (rx + ry) - Math.sqrt((3 * rx + ry) * (rx + 3 * ry)));
   const wanted = Math.round(perimeter / EDGE_PER_CORNER);
-  return Math.max(FEWEST_CORNERS, Math.min(MOST_CORNERS, wanted));
+  return clamp(wanted, FEWEST_CORNERS, MOST_CORNERS);
 }
 
 /**

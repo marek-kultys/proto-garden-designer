@@ -1,9 +1,11 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useStore } from '../state/store';
 import { SLICE_DEPTH_RANGE } from '../render/constants';
 import { ElevationStrip } from './ElevationStrip';
 import { PanoramaView } from './PanoramaView';
 import { DrawingBoundary } from './DrawingBoundary';
+import { useElementSize } from './useElementSize';
+import { clamp } from '../model/numbers';
 
 /**
  * The strip under the plan, and the two ways of looking at a design from
@@ -18,6 +20,9 @@ import { DrawingBoundary } from './DrawingBoundary';
 const HEIGHTS = [170, 300, 470];
 const NARROW_HEIGHTS = [110, 190, 300];
 const SIZE_LABELS = ['Compact', 'Normal', 'Tall'];
+
+const LEAST = { width: 260, height: 90 };
+const INITIAL = { width: 800, height: HEIGHTS[1] };
 
 /**
  * How the plan and the view below it share the height available.
@@ -45,7 +50,7 @@ function nearestLabel(height: number, presets: number[]): string {
 export function StageBottom() {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [heightIndex, setHeightIndex] = useState(1);
-  const [size, setSize] = useState({ width: 800, height: HEIGHTS[1] });
+  const size = useElementSize(wrapRef, LEAST, INITIAL);
   /** Null until the divider has been dragged; a preset is in charge until then. */
   const [dragged, setDragged] = useState<number | null>(null);
   const resize = useRef<{ startY: number; startHeight: number } | null>(null);
@@ -79,24 +84,13 @@ export function StageBottom() {
     // Dragging the divider up makes the view below it taller, which is the way
     // round that matches what your hand is doing to the boundary.
     const next = from.startHeight - (e.clientY - from.startY);
-    setDragged(Math.max(MIN_STRIP, Math.min(maxStrip(), next)));
+    setDragged(clamp(next, MIN_STRIP, maxStrip()));
   };
 
   const onResizeEnd = (e: React.PointerEvent<HTMLDivElement>) => {
     e.currentTarget.releasePointerCapture(e.pointerId);
     resize.current = null;
   };
-
-  useLayoutEffect(() => {
-    const el = wrapRef.current;
-    if (!el) return;
-    const observer = new ResizeObserver(() => {
-      const r = el.getBoundingClientRect();
-      setSize({ width: Math.max(260, r.width), height: Math.max(90, r.height) });
-    });
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
 
   return (
     <div className="elevation-wrap" ref={wrapRef} style={{ flex: `0 0 ${stripHeight}px` }}>

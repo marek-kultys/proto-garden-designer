@@ -93,8 +93,11 @@ src/state/    one zustand store, assembled in store.ts from a file per subject
 src/ui/       React components: the panels, the canvases, the time bar
               (library/ holds the plant library's parts — the chips, a card, a
               thumbnail; which plants match is model/plants/filter.ts, because
-              that is a question about plants rather than about a screen)
-scripts/      Playwright checks and screenshot capture
+              that is a question about plants rather than about a screen;
+              plan/ holds what the plan does with a mouse, a finger and a key —
+              what is *under* the cursor is model/hits.ts, for the same reason;
+              projects/ holds the sections of the Projects dialog)
+scripts/      Playwright checks and screenshot capture (lib/ is what they share)
 build/        the one Vite plugin this needs — folding the whole build into a
               single self-contained index.html
 ```
@@ -311,7 +314,9 @@ to 70% of pixels on the Linux runner. Those pixels are nobody's — the publishe
 app is drawn by whatever browser a designer opens it in, never by the runner —
 so that comparison stays on the machine where the drawing is judged by eye.
 **Run `npm run check:browser` locally before merging to master**, because that
-is now the only thing standing between a drawing regression and a tester.
+is the only thing that looks at the picture. `npm run verify` does run the
+drawing code, on a canvas that only takes notes (`drawn.test.ts`), so a plant
+that draws nothing at all is caught everywhere; one that draws wrongly is not.
 
 To run one on its own, or to run the two that only produce pictures:
 

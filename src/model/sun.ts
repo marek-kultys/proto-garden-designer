@@ -1,3 +1,4 @@
+import { clamp } from './numbers';
 import type { Site } from './types';
 
 /**
@@ -115,7 +116,7 @@ export function solarPosition(
 
   const sinAlt =
     Math.sin(lat) * Math.sin(decl) + Math.cos(lat) * Math.cos(decl) * Math.cos(ha);
-  const altitude = Math.asin(Math.max(-1, Math.min(1, sinAlt))) * DEG;
+  const altitude = Math.asin(clamp(sinAlt, -1, 1)) * DEG;
 
   const south = Math.cos(decl) * Math.cos(ha) * Math.sin(lat) - Math.sin(decl) * Math.cos(lat);
   const east = -Math.cos(decl) * Math.sin(ha);

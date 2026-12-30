@@ -1,3 +1,4 @@
+import { clamp, clamp01, smoothstep } from '../model/numbers';
 import { sunIntensity } from '../model/sun';
 
 /**
@@ -51,14 +52,14 @@ export function hexToRgb(hex: string): RGB {
 }
 
 export function rgbToCss({ r, g, b }: RGB, alpha = 1): string {
-  const c = (x: number) => Math.max(0, Math.min(255, Math.round(x)));
+  const c = (x: number) => clamp(Math.round(x), 0, 255);
   return alpha >= 1
     ? `rgb(${c(r)}, ${c(g)}, ${c(b)})`
     : `rgba(${c(r)}, ${c(g)}, ${c(b)}, ${alpha.toFixed(3)})`;
 }
 
 export function mix(a: RGB, b: RGB, t: number): RGB {
-  const k = Math.max(0, Math.min(1, t));
+  const k = clamp01(t);
   return { r: a.r + (b.r - a.r) * k, g: a.g + (b.g - a.g) * k, b: a.b + (b.b - a.b) * k };
 }
 
@@ -66,18 +67,9 @@ export function mixHex(a: string, b: string, t: number): RGB {
   return mix(hexToRgb(a), hexToRgb(b), t);
 }
 
-function clamp01(x: number): number {
-  return Math.max(0, Math.min(1, x));
-}
-
-function smoothstep(e0: number, e1: number, x: number): number {
-  const t = clamp01((x - e0) / (e1 - e0));
-  return t * t * (3 - 2 * t);
-}
-
 /** Tanner Helland's approximation of a blackbody colour, normalised to 0–1. */
 export function kelvinToRgb(kelvin: number): RGB {
-  const t = Math.max(1000, Math.min(12000, kelvin)) / 100;
+  const t = clamp(kelvin, 1000, 12000) / 100;
   let r: number;
   let g: number;
   let b: number;

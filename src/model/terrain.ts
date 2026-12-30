@@ -1,4 +1,5 @@
 import { polygonBounds } from './geometry';
+import { clamp } from './numbers';
 import { bearingToCanvas } from './sun';
 import type { Plot, Site, Vec2 } from './types';
 
@@ -56,7 +57,7 @@ export const SLOPE_FALL_RANGE = { min: 0, max: 6, step: 0.1 };
  */
 export function clampSlopeFall(metres: number): number {
   if (!Number.isFinite(metres)) return 0;
-  return Math.max(SLOPE_FALL_RANGE.min, Math.min(SLOPE_FALL_RANGE.max, metres));
+  return clamp(metres, SLOPE_FALL_RANGE.min, SLOPE_FALL_RANGE.max);
 }
 
 /** A fall direction as a compass bearing in [0, 360). */

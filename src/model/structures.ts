@@ -1,4 +1,5 @@
 import { pointInPolygon } from './geometry';
+import { clamp } from './numbers';
 import type { Structure, Vec2 } from './types';
 
 /**
@@ -37,12 +38,12 @@ export function heightRange(kind: Structure['kind']) {
 export function clampHeight(kind: Structure['kind'], metres: number): number {
   const range = heightRange(kind);
   if (!Number.isFinite(metres)) return kind === 'wall' ? DEFAULT_WALL_HEIGHT : DEFAULT_BED_HEIGHT;
-  return Math.max(range.min, Math.min(range.max, metres));
+  return clamp(metres, range.min, range.max);
 }
 
 export function clampThickness(metres: number): number {
   if (!Number.isFinite(metres)) return DEFAULT_WALL_THICKNESS;
-  return Math.max(WALL_THICKNESS_RANGE.min, Math.min(WALL_THICKNESS_RANGE.max, metres));
+  return clamp(metres, WALL_THICKNESS_RANGE.min, WALL_THICKNESS_RANGE.max);
 }
 
 /** The least a run or an outline needs before it is a structure at all. */

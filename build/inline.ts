@@ -29,6 +29,11 @@ function safeInside(tag: 'script' | 'style', content: string): string {
   return content.replace(new RegExp(`</(${tag})`, 'gi'), '<\\/$1');
 }
 
+/** Rollup may hand a file over as bytes, whose `toString` is a list of numbers. */
+function textOf(source: string | Uint8Array): string {
+  return typeof source === 'string' ? source : new TextDecoder().decode(source);
+}
+
 export function inlineEverything(): Plugin {
   return {
     name: 'garden-inline-everything',
@@ -44,7 +49,7 @@ export function inlineEverything(): Plugin {
         return;
       }
 
-      let html = typeof page.source === 'string' ? page.source : page.source.toString();
+      let html = textOf(page.source);
       const absorbed: string[] = [];
 
       for (const [name, output] of Object.entries(bundle)) {
@@ -72,8 +77,10 @@ export function inlineEverything(): Plugin {
             this.error(`${name} was built but nothing in index.html loads it`);
             return;
           }
-          const css = typeof output.source === 'string' ? output.source : output.source.toString();
-          html = html.replace(tag, () => `<style>\n${safeInside('style', css)}\n</style>`);
+          html = html.replace(
+            tag,
+            () => `<style>\n${safeInside('style', textOf(output.source))}\n</style>`,
+          );
           absorbed.push(name);
           continue;
         }

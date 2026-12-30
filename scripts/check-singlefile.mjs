@@ -7,25 +7,18 @@
  * they used to be one container's absolute paths — which meant the check could
  * not run on the machine the app is actually built on.
  */
-import { chromium } from 'playwright';
-import { mkdir } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
-import { dirname, resolve } from 'node:path';
+import { builtFile, openApp, scorecard, served } from './lib/harness.mjs';
 
-const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const file = process.argv[2] ?? resolve(repo, 'dist/index.html');
-const outDir = process.argv[3] ?? 'screenshots';
-await mkdir(outDir, { recursive: true });
-
-const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1440, height: 940 } });
-const errors = [];
+const { outDir } = await served();
+const { check, finish } = scorecard();
 const requests = [];
-page.on('pageerror', (e) => errors.push(String(e)));
-page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-page.on('request', (r) => { if (!r.url().startsWith('file:') && !r.url().startsWith('data:')) requests.push(r.url()); });
-await page.goto(`file://${file}`);
-await page.waitForFunction(() => Boolean(window.gardenStore), { timeout: 15000 });
+const { browser, page, errors } = await openApp(builtFile('dist/index.html'), {
+  viewport: { width: 1440, height: 940 },
+  before: (fresh) =>
+    fresh.on('request', (r) => {
+      if (!/^(file|data):/.test(r.url())) requests.push(r.url());
+    }),
+});
 await page.evaluate(() => {
   const s = window.gardenStore.getState();
   s.addPlant('betula-jacquemontii', { x: 4, y: 4 });
@@ -59,8 +52,8 @@ const coloured =
   painted.body === 'rgb(247, 244, 236)';
 
 await browser.close();
-console.log('plants placed:', planted);
-console.log('off-origin requests:', requests.length ? requests : 'none');
-console.log('interface colours applied:', coloured ? 'yes' : `NO — ${JSON.stringify(painted)}`);
-console.log('errors:', errors.length ? errors : 'none');
-process.exit(errors.length || requests.length || !coloured ? 1 : 0);
+check(planted === 2, 'plants can be placed', `${planted}`);
+check(requests.length === 0, 'nothing is asked of the network', requests.join(' | '));
+check(coloured, 'the interface has its colours', coloured ? '' : JSON.stringify(painted));
+check(errors.length === 0, 'no console or page errors', errors.join(' | '));
+finish('the single file runs, and reaches nothing');

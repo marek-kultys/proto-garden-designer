@@ -24,17 +24,15 @@
  * act: look at the pictures first, and expect to say in the commit why the
  * drawing changed.
  */
-import { chromium } from 'playwright';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, resolve } from 'node:path';
+import { resolve } from 'node:path';
+import { openApp, repo } from './lib/harness.mjs';
 
 const args = process.argv.slice(2);
 const update = args.includes('--update');
 const url = args.find((a) => !a.startsWith('--')) ?? 'http://localhost:5173';
 
-const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const goldenDir = resolve(repo, 'docs/golden');
 const outDir = resolve(repo, 'screenshots');
 await mkdir(goldenDir, { recursive: true });
@@ -149,18 +147,12 @@ const failures = [];
 const report = (ok, label, detail = '') =>
   console.log(`${ok ? '  ok  ' : ' FAIL '} ${label}${detail ? ` — ${detail}` : ''}`);
 
-const browser = await chromium.launch();
 // Half scale: the picture is the same drawing at half the pixels, which keeps a
 // reference around 60 kB rather than a quarter of a megabyte in the history.
-const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 0.5 });
-const errors = [];
-page.on('pageerror', (e) => errors.push(String(e)));
-page.on('console', (m) => {
-  if (m.type() === 'error') errors.push(m.text());
+const { browser, page, errors } = await openApp(url, {
+  viewport: { width: 1440, height: 1000 },
+  deviceScaleFactor: 0.5,
 });
-
-await page.goto(url, { waitUntil: 'networkidle' });
-await page.waitForFunction(() => Boolean(window.gardenStore));
 
 for (const scene of SCENES) {
   await page.evaluate(

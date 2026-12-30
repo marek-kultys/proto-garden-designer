@@ -11,6 +11,7 @@ import { inkColour, shade } from '../palette';
 import { type PlantForm } from '../form';
 import { type Phase, type Species } from '../../model/types';
 import { type DrawContext, flowerFill, leafFill } from './shared';
+import { FRUIT } from '../paints';
 
 /**
  * The pieces more than one shape is built from.
@@ -96,7 +97,7 @@ export function drawPlanFruit(
   cy: number,
 ): void {
   const { ctx, light } = dc;
-  ctx.fillStyle = shade(species.colors.fruit ?? '#b8322a', light, { alpha: 0.92, value: 1.02 });
+  ctx.fillStyle = shade(species.colors.fruit ?? FRUIT, light, { alpha: 0.92, value: 1.02 });
   const shown = Math.round(form.flowers.length * phase.fruit * 0.75);
   for (let i = 0; i < shown; i++) {
     const f = form.flowers[form.flowers.length - 1 - i];
@@ -239,7 +240,7 @@ export function drawElevFruit(
   heightBias: number,
 ): void {
   const { ctx, light } = dc;
-  ctx.fillStyle = shade(species.colors.fruit ?? '#b8322a', light, { alpha: 0.95, value: 1.02 });
+  ctx.fillStyle = shade(species.colors.fruit ?? FRUIT, light, { alpha: 0.95, value: 1.02 });
   const shown = Math.round(form.flowers.length * phase.fruit * 0.75);
   for (let i = 0; i < shown; i++) {
     const f = form.flowers[form.flowers.length - 1 - i];

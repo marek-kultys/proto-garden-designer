@@ -12,6 +12,7 @@ import {
 import type { Vec2 } from '../../model/types';
 import type { SliceOf } from '../slice';
 import type { AppState } from '../store';
+import { clamp } from '../../model/numbers';
 
 /** Which drawing occupies the strip under the plan. */
 export type StageView = 'elevation' | 'panorama';
@@ -85,7 +86,7 @@ export const viewSlice: SliceOf<ViewSlice> = (set) => ({
   setSliceDepth: (metres) =>
     set({
       sliceDepth: Number.isFinite(metres)
-        ? Math.max(SLICE_DEPTH_RANGE.min, Math.min(SLICE_DEPTH_RANGE.max, metres))
+        ? clamp(metres, SLICE_DEPTH_RANGE.min, SLICE_DEPTH_RANGE.max)
         : DEFAULT_SLICE_DEPTH,
     }),
 
@@ -106,8 +107,8 @@ export const viewSlice: SliceOf<ViewSlice> = (set) => ({
       return {
         observer: {
           ...s.observer,
-          x: Math.max(b.minX - margin, Math.min(b.maxX + margin, p.x)),
-          y: Math.max(b.minY - margin, Math.min(b.maxY + margin, p.y)),
+          x: clamp(p.x, b.minX - margin, b.maxX + margin),
+          y: clamp(p.y, b.minY - margin, b.maxY + margin),
         },
       };
     }),

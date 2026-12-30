@@ -13,6 +13,7 @@ import { CORDON_STEM, FAN_LEG, type PlantForm, type TrainedForm } from '../form'
 import { type Phase, type Species, type Vec2 } from '../../model/types';
 import { type DrawContext, flowerFill, leafFill } from './shared';
 import { drawElevTree } from './parts';
+import { FRUIT } from '../paints';
 
 /**
  * Trees trained to a shape by pruning and tying in: pleached, umbrella, fan and
@@ -91,7 +92,7 @@ export function drawTrainedBuds(
     }
   }
   if (phase.fruit > 0.05) {
-    ctx.fillStyle = shade(species.colors.fruit ?? '#b8322a', light, { alpha: 0.95, value: 1.02 });
+    ctx.fillStyle = shade(species.colors.fruit ?? FRUIT, light, { alpha: 0.95, value: 1.02 });
     const shown = Math.round(trained.buds.length * phase.fruit * 0.75);
     for (let i = 0; i < shown; i++) {
       const bud = trained.buds[trained.buds.length - 1 - i];

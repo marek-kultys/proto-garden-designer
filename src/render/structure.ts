@@ -4,7 +4,9 @@ import { DRAWN_SHADOW_CAP } from './constants';
 import { pointInPolygon } from '../model/geometry';
 import { shadowLengthFactor } from '../model/sun';
 import type { Site, Structure, Vec2 } from '../model/types';
+import { clamp } from '../model/numbers';
 import { inkColour, shade, type Lighting } from './palette';
+import { BED_SOIL, WALL_FACE, WALL_TOP, WHITE, shadowPaint } from './paints';
 import { roughLine, roughPolygon, subSeed } from './sketch';
 import { toScreen, type Viewport } from './viewport';
 import { chrome } from './chrome';
@@ -18,11 +20,6 @@ import { isOval, ovalHandles } from '../model/oval';
  * flat mineral colours rather than the palette's greens. The sketchy stroke is
  * kept, at a much lower roughness, so they still belong to the same drawing.
  */
-
-/** Mineral, not vegetable — deliberately outside the plant palette's greens. */
-const WALL_FACE = '#cbc3b4';
-const WALL_TOP = '#ded7c9';
-const BED_SOIL = '#6b5b48';
 
 /** A wall's linework is straighter than a plant's; it was built, not grown. */
 const BUILT_ROUGHNESS = 0.35;
@@ -107,7 +104,7 @@ export function drawStructureShadowPlan(
   ctx.save();
   ctx.filter = `blur(${light.shadowBlur.toFixed(1)}px)`;
   // Solid, so darker than a canopy's dappled shadow at the same alpha.
-  ctx.fillStyle = `rgba(46, 54, 78, ${(light.shadowAlpha * 0.95).toFixed(3)})`;
+  ctx.fillStyle = shadowPaint(light.shadowAlpha * 0.95);
   ctx.fill(path);
   ctx.restore();
 }
@@ -183,7 +180,7 @@ function drawSelection(
   const handles = isOval(structure) ? screenPoly(viewport, ovalHandles(structure.points)) : pts;
 
   for (const p of handles) {
-    ctx.fillStyle = '#fff';
+    ctx.fillStyle = WHITE;
     ctx.strokeStyle = chrome('accent');
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -354,7 +351,7 @@ export function drawStructureElevation(
   if (isWall) {
     // A coping course along the top, which is what tells you it is a wall and
     // not a doorway, at any size the strip is likely to be.
-    const coping = Math.max(2, Math.min(6, height * 0.09));
+    const coping = clamp(height * 0.09, 2, 6);
     ctx.fillStyle = shade(WALL_TOP, light, { value: 1.02 });
     ctx.fillRect(x0 - 1, top, width + 2, coping);
   }
@@ -453,26 +450,10 @@ export function panoramaBeds(
   for (const structure of structures) {
     if (structure.kind !== 'bed' || structure.height <= 0) continue;
     if (structure.points.length < 3) continue;
-    let far = 0;
-    for (const p of structure.points) {
-      const d = Math.hypot(p.x - observer.x, p.y - observer.y);
-      if (d > far) far = d;
-    }
-    beds.push({ structure, polygon: structure.points, distance: far });
+    const polygon = structure.points;
+    beds.push({ structure, polygon, distance: farthest(polygon, observer) });
   }
-
-  // Where two beds overlap, the taller holds the soil and must be drawn last,
-  // or a plant given the taller bed's height hangs above the shorter's surface.
-  for (const bed of beds) {
-    for (const other of beds) {
-      if (other === bed) continue;
-      if (other.structure.height <= bed.structure.height) continue;
-      if (!overlaps(bed.polygon, other.polygon)) continue;
-      bed.distance = Math.max(bed.distance, other.distance + 0.01);
-    }
-  }
-
-  return beds;
+  return tallestLast(beds);
 }
 
 /** A whole bed: sides and soil, drawn as one shape that cannot have gaps. */
@@ -481,28 +462,11 @@ export function drawBedPanorama(
   bed: PanoramaBed,
   opts: PanoramaFaceOptions,
 ): void {
-  const { width, horizonY, pxPerDeg, fov, eye, light, selected, project, groundHeight } = opts;
-  // Measured from the ground the bed stands on, not from the datum.
-  const foot = eye - groundHeight;
-  const height = bed.structure.height;
+  const { light, selected } = opts;
   const polygon = bed.polygon;
-
-  const samples = polygon.map((p) => project(p));
-  const angles = unwrapped(samples.map((s) => s.offset));
-
-  const tops: Vec2[] = [];
-  const bases: Vec2[] = [];
-  let anyInView = false;
-
-  for (let i = 0; i < samples.length; i += 1) {
-    const offset = angles[i];
-    const distance = samples[i].distance;
-    if (Math.abs(offset) <= fov / 2 + 30) anyInView = true;
-    const x = width / 2 + offset * pxPerDeg;
-    tops.push({ x, y: horizonY - ((Math.atan2(height - foot, distance) * 180) / Math.PI) * pxPerDeg });
-    bases.push({ x, y: horizonY + ((Math.atan2(foot, distance) * 180) / Math.PI) * pxPerDeg });
-  }
-  if (!anyInView) return;
+  const run = runOnScreen(polygon, bed.structure.height, opts);
+  if (run === null) return;
+  const { tops, bases } = run;
 
   // The mass: every side, plus the soil, in one path. Wound the same way so a
   // nonzero fill unions them instead of cancelling where they overlap.
@@ -521,7 +485,7 @@ export function drawBedPanorama(
    * overlap, and the soil reads as washed out and empty. A bed is a solid
    * thing. It is lightened towards the haze with distance and stays opaque.
    */
-  const haze = Math.min(0.5, bed.distance / 90);
+  const haze = hazeAt(bed.distance);
   ctx.save();
 
   ctx.fillStyle = shade(BED_SOIL, light, { value: 0.94 + haze * 0.42 });
@@ -599,6 +563,54 @@ function unwrapped(offsets: number[]): number[] {
   return out;
 }
 
+function degrees(radians: number): number {
+  return (radians * 180) / Math.PI;
+}
+
+/**
+ * A run of points on the ground, as the lines its foot and its top make on
+ * screen, or null when none of it is anywhere near the picture.
+ *
+ * Walls, beds and copings all go through here, so none of them can disagree
+ * with another about where the ground is.
+ */
+function runOnScreen(
+  points: Vec2[],
+  height: number,
+  opts: PanoramaFaceOptions,
+): { tops: Vec2[]; bases: Vec2[] } | null {
+  const { width, horizonY, pxPerDeg, fov, eye, project, groundHeight } = opts;
+  // Measured from the ground it stands on, not from the datum.
+  const foot = eye - groundHeight;
+  const samples = points.map((p) => project(p));
+  const angles = unwrapped(samples.map((s) => s.offset));
+  // Generous margin: a wall whose centre has swung out of frame still has an
+  // end in it, and dropping it early makes it flick away as you turn.
+  if (!angles.some((offset) => Math.abs(offset) <= fov / 2 + 30)) return null;
+
+  const at = (i: number, angle: number) => ({
+    x: width / 2 + angles[i] * pxPerDeg,
+    y: horizonY + angle * pxPerDeg,
+  });
+  return {
+    tops: samples.map((s, i) => at(i, -degrees(Math.atan2(height - foot, s.distance)))),
+    bases: samples.map((s, i) => at(i, degrees(Math.atan2(foot, s.distance)))),
+  };
+}
+
+/** Points along a straight run, both ends included. */
+function along(a: Vec2, b: Vec2, steps: number): Vec2[] {
+  return Array.from({ length: steps + 1 }, (_, i) => {
+    const t = i / steps;
+    return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+  });
+}
+
+/** How much the air between lightens something this far off. */
+function hazeAt(distance: number): number {
+  return Math.min(0.5, distance / 90);
+}
+
 /** How finely a run is sampled; a straight wall is a curve in this projection. */
 const FACE_SAMPLES = 28;
 
@@ -614,46 +626,15 @@ export function drawStructurePanorama(
   face: PanoramaFace,
   opts: PanoramaFaceOptions,
 ): void {
-  const { width, horizonY, pxPerDeg, fov, eye, light, selected, project, groundHeight } = opts;
-  const foot = eye - groundHeight;
-  const height = face.structure.height;
-
-  const samples: { offset: number; distance: number }[] = [];
-  for (let i = 0; i <= FACE_SAMPLES; i += 1) {
-    const t = i / FACE_SAMPLES;
-    samples.push(
-      project({
-        x: face.a.x + (face.b.x - face.a.x) * t,
-        y: face.a.y + (face.b.y - face.a.y) * t,
-      }),
-    );
-  }
-  const angles = unwrapped(samples.map((s) => s.offset));
-
-  const tops: Vec2[] = [];
-  const bases: Vec2[] = [];
-  let anyInView = false;
-
-  for (let i = 0; i < samples.length; i += 1) {
-    const offset = angles[i];
-    const distance = samples[i].distance;
-    // Generous margin: a wall whose centre has swung out of frame still has an
-    // end in it, and dropping it early makes it flick away as you turn.
-    if (Math.abs(offset) <= fov / 2 + 30) anyInView = true;
-
-    const x = width / 2 + offset * pxPerDeg;
-    const baseAngle = (Math.atan2(foot, distance) * 180) / Math.PI;
-    const topAngle = (Math.atan2(height - foot, distance) * 180) / Math.PI;
-    bases.push({ x, y: horizonY + baseAngle * pxPerDeg });
-    tops.push({ x, y: horizonY - topAngle * pxPerDeg });
-  }
-
-  if (!anyInView) return;
+  const { light, selected } = opts;
+  const run = runOnScreen(along(face.a, face.b, FACE_SAMPLES), face.structure.height, opts);
+  if (run === null) return;
+  const { tops, bases } = run;
 
   const isWall = face.structure.kind === 'wall';
   // Distance in colour rather than transparency, for the same reason as the
   // beds: a wall you can see through is not a wall.
-  const haze = Math.min(0.5, face.distance / 90);
+  const haze = hazeAt(face.distance);
 
   ctx.save();
 
@@ -673,7 +654,7 @@ export function drawStructurePanorama(
   if (isWall) {
     // The coping, which is the cue that reads as "wall" at a glance.
     ctx.strokeStyle = shade(WALL_TOP, light, { value: 1.05 });
-    ctx.lineWidth = Math.max(1.5, Math.min(5, (tops[0].y - bases[0].y) * -0.05));
+    ctx.lineWidth = clamp((tops[0].y - bases[0].y) * -0.05, 1.5, 5);
     ctx.beginPath();
     ctx.moveTo(tops[0].x, tops[0].y);
     for (const p of tops) ctx.lineTo(p.x, p.y);
@@ -705,6 +686,40 @@ export interface PanoramaTop {
   distance: number;
 }
 
+/** Distance from the viewer to the furthest corner of an outline. */
+function farthest(polygon: Vec2[], observer: Vec2): number {
+  let far = 0;
+  for (const p of polygon) {
+    const d = Math.hypot(p.x - observer.x, p.y - observer.y);
+    if (d > far) far = d;
+  }
+  return far;
+}
+
+/**
+ * Where two surfaces overlap, make the taller one the last to be drawn.
+ *
+ * The taller holds the soil, and that is the height a plant standing there is
+ * given. The drawing has to agree, or the plant hangs in the air above the
+ * shorter bed's surface — which is exactly what happens with beds drawn by
+ * hand, since those overlap by a few centimetres almost every time.
+ *
+ * Done by pushing the shorter one further away rather than by sorting surfaces
+ * among themselves, so their order against the plants and walls — which is
+ * genuinely a question of distance — is left alone.
+ */
+function tallestLast<T extends PanoramaTop>(surfaces: T[]): T[] {
+  for (const surface of surfaces) {
+    for (const other of surfaces) {
+      if (other === surface) continue;
+      if (other.structure.height <= surface.structure.height) continue;
+      if (!overlaps(surface.polygon, other.polygon)) continue;
+      surface.distance = Math.max(surface.distance, other.distance + 0.01);
+    }
+  }
+  return surfaces;
+}
+
 /** Do these two footprints share any ground? Approximate, and cheap. */
 function overlaps(a: Vec2[], b: Vec2[]): boolean {
   const centroid = (poly: Vec2[]) => ({
@@ -730,36 +745,10 @@ export function panoramaTops(
     // Nothing to see: you are not above it, so the top is edge-on or hidden.
     if (structure.height <= 0 || structure.height >= eye) continue;
     for (const polygon of footprints(structure)) {
-      let far = 0;
-      for (const p of polygon) {
-        const d = Math.hypot(p.x - observer.x, p.y - observer.y);
-        if (d > far) far = d;
-      }
-      tops.push({ structure, polygon, distance: far });
+      tops.push({ structure, polygon, distance: farthest(polygon, observer) });
     }
   }
-
-  /**
-   * Where two beds overlap, the taller one holds the soil, and that is the
-   * height a plant standing there is given. The drawing has to agree, or the
-   * plant hangs in the air above the shorter bed's surface — which is exactly
-   * what happens with beds drawn by hand, since those overlap by a few
-   * centimetres almost every time.
-   *
-   * Done by pushing the shorter one further away rather than by sorting tops
-   * among themselves, so their order against the plants and walls — which is
-   * genuinely a question of distance — is left alone.
-   */
-  for (const top of tops) {
-    for (const other of tops) {
-      if (other === top) continue;
-      if (other.structure.height <= top.structure.height) continue;
-      if (!overlaps(top.polygon, other.polygon)) continue;
-      top.distance = Math.max(top.distance, other.distance + 0.01);
-    }
-  }
-
-  return tops;
+  return tallestLast(tops);
 }
 
 /** How finely each edge of a top surface is sampled, for the same curve reason. */
@@ -770,37 +759,19 @@ export function drawStructureTopPanorama(
   top: PanoramaTop,
   opts: PanoramaFaceOptions,
 ): void {
-  const { width, horizonY, pxPerDeg, fov, eye, light, selected, project, groundHeight } = opts;
-  const foot = eye - groundHeight;
-  const height = top.structure.height;
+  const { light, selected } = opts;
   const polygon = top.polygon;
   if (polygon.length < 3) return;
 
-  const samples: { offset: number; distance: number }[] = [];
-  for (let i = 0; i < polygon.length; i += 1) {
-    const a = polygon[i];
-    const b = polygon[(i + 1) % polygon.length];
-    for (let s = 0; s < TOP_EDGE_SAMPLES; s += 1) {
-      const t = s / TOP_EDGE_SAMPLES;
-      samples.push(project({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }));
-    }
-  }
-  const angles = unwrapped(samples.map((s) => s.offset));
-
-  const outline: Vec2[] = [];
-  let anyInView = false;
-  for (let i = 0; i < samples.length; i += 1) {
-    const offset = angles[i];
-    if (Math.abs(offset) <= fov / 2 + 30) anyInView = true;
-    // height is below the eye by construction, so this angle is negative and
-    // the surface lands below the horizon — which is what looking down is.
-    const angle = (Math.atan2(height - foot, samples[i].distance) * 180) / Math.PI;
-    outline.push({
-      x: width / 2 + offset * pxPerDeg,
-      y: horizonY - angle * pxPerDeg,
-    });
-  }
-  if (!anyInView) return;
+  // Each edge without its last point, which is the first of the next.
+  const points = polygon.flatMap((a, i) =>
+    along(a, polygon[(i + 1) % polygon.length], TOP_EDGE_SAMPLES).slice(0, -1),
+  );
+  const run = runOnScreen(points, top.structure.height, opts);
+  if (run === null) return;
+  // Below the eye by construction, so this lands below the horizon — which is
+  // what looking down is.
+  const outline = run.tops;
 
   const path = new Path2D();
   path.moveTo(outline[0].x, outline[0].y);
@@ -808,7 +779,7 @@ export function drawStructureTopPanorama(
   path.closePath();
 
   ctx.save();
-  const haze = Math.min(0.5, top.distance / 90);
+  const haze = hazeAt(top.distance);
   // Lit from above, so the top is the brighter face of the same material.
   ctx.fillStyle = shade(top.structure.kind === 'wall' ? WALL_TOP : BED_SOIL, light, {
     value: (top.structure.kind === 'wall' ? 1.04 : 1.12) + haze * 0.42,
