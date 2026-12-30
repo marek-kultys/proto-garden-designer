@@ -7,9 +7,9 @@
  * they used to be one container's absolute paths — which meant the check could
  * not run on the machine the app is actually built on.
  */
-import { builtFile, openApp, scorecard, served } from './lib/harness.mjs';
+import { builtFile, openApp, pictureFolder, scorecard } from './lib/harness.mjs';
 
-const { outDir } = await served();
+const outDir = await pictureFolder();
 const { check, finish } = scorecard();
 const requests = [];
 const { browser, page, errors } = await openApp(builtFile('dist/index.html'), {

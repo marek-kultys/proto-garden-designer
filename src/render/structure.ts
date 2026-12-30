@@ -769,8 +769,9 @@ export function drawStructureTopPanorama(
   );
   const run = runOnScreen(points, top.structure.height, opts);
   if (run === null) return;
-  // Below the eye by construction, so this lands below the horizon — which is
-  // what looking down is.
+  // Below the eye on level ground, so this lands below the horizon — which is
+  // what looking down is. On a slope it need not be: `panoramaTops` compares a
+  // height above the wall's own ground with an eye measured from the datum.
   const outline = run.tops;
 
   const path = new Path2D();

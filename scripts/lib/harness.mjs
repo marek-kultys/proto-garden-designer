@@ -9,22 +9,40 @@
  */
 import { chromium } from 'playwright';
 import { mkdir } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, resolve } from 'node:path';
 
 /** The repository, whatever folder the script was started from. */
 export const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
-/** The usual two arguments: what to open, and where to put pictures. */
-export async function served(defaultOut = 'screenshots') {
-  const outDir = process.argv[3] ?? defaultOut;
+/**
+ * Where to put pictures: the second argument, or a folder of the repository's.
+ *
+ * A path somebody typed means what it means in their shell, so it is read from
+ * where they are. The default is ours, and always lands in the same place.
+ */
+export async function pictureFolder(fallback = 'screenshots') {
+  const outDir = process.argv[3] ?? resolve(repo, fallback);
   await mkdir(outDir, { recursive: true });
-  return { url: process.argv[2] ?? 'http://localhost:4173', outDir };
+  return outDir;
 }
 
-/** A built file as an address a browser can open, from its path or a default. */
+/** The usual two arguments: what to open, and where to put pictures. */
+export async function served(fallback) {
+  return {
+    url: process.argv[2] ?? 'http://localhost:4173',
+    outDir: await pictureFolder(fallback),
+  };
+}
+
+/**
+ * A built file as an address a browser can open, from its path or a default.
+ *
+ * Not `file://` with the path stuck on the end: that reads the first folder of
+ * a relative path as the name of a computer, and stops at a `#` or a `?`.
+ */
 export function builtFile(fallback) {
-  return `file://${process.argv[2] ?? resolve(repo, fallback)}`;
+  return pathToFileURL(resolve(process.argv[2] ?? resolve(repo, fallback))).href;
 }
 
 /** Everything that went wrong in a page: thrown, or printed as an error. */
@@ -49,7 +67,7 @@ export async function openApp(target, { browser, before, ...pageOptions } = {}) 
   const errors = watchErrors(page);
   await before?.(page);
   await page.goto(target, target.startsWith('file:') ? {} : { waitUntil: 'networkidle' });
-  await page.waitForFunction(() => Boolean(window.gardenStore), undefined, { timeout: 15000 });
+  await page.waitForFunction(() => Boolean(window.gardenStore));
   return { browser: owner, page, errors };
 }
 

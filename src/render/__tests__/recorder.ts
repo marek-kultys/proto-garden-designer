@@ -78,14 +78,23 @@ export function record(): Recording {
   return { ctx: target as unknown as CanvasRenderingContext2D, log };
 }
 
+/**
+ * What was drawn on each off-screen canvas. Kept beside the canvas rather than
+ * on it, because the sun map uses one canvas again and again: its notes only
+ * grow, and two drawings compared as text would differ by them.
+ */
+const offScreen = new WeakMap<object, Instruction[]>();
+
 /** Gives Node the two browser things the drawing code reaches for by name. */
 export function installCanvas(): void {
   Object.assign(globalThis, {
     Path2D: RecordedPath,
     document: {
       createElement: () => {
-        const { ctx } = record();
-        return { width: 0, height: 0, getContext: () => ctx };
+        const { ctx, log } = record();
+        const canvas = { width: 0, height: 0, getContext: () => ctx };
+        offScreen.set(canvas, log);
+        return canvas;
       },
     },
   });
@@ -95,11 +104,37 @@ export function marks(log: Instruction[]): number {
   return log.filter((i) => MARKS.has(i.name)).length;
 }
 
-/** Every number sent anywhere, including inside paths and gradients. */
-export function numbers(value: unknown, into: number[] = []): number[] {
-  if (typeof value === 'number') into.push(value);
-  else if (Array.isArray(value)) for (const v of value) numbers(v, into);
-  else if (value instanceof RecordedPath) numbers(value.steps, into);
-  else if (typeof value === 'object' && value !== null && 'args' in value) numbers(value.args, into);
-  return into;
+/** A number that went wrong before it was written into a colour or a label. */
+const SPOILT = /NaN|Infinity|undefined/;
+
+/**
+ * Whether anything in here is not a real number, however it was sent: on its
+ * own, in a path, in a gradient's stops, written into the text of a colour, a
+ * blur or a label, or on an off-screen canvas that is then copied over.
+ */
+function isBroken(value: unknown): boolean {
+  if (typeof value === 'number') return !Number.isFinite(value);
+  if (typeof value === 'string') return SPOILT.test(value);
+  if (Array.isArray(value)) return value.some(isBroken);
+  if (typeof value !== 'object' || value === null) return value === undefined;
+  if (value instanceof RecordedPath) return isBroken(value.steps);
+  if ('args' in value) return isBroken(value.args);
+  if ('stops' in value) return isBroken(value.stops);
+  return isBroken(offScreen.get(value) ?? []);
+}
+
+/** The instructions a real canvas would skip, or throw at. */
+export function broken(log: Instruction[]): Instruction[] {
+  return log.filter(isBroken);
+}
+
+/** The last picture put on an off-screen canvas and copied over, as its pixels. */
+export function copiedPixels(log: Instruction[]): Uint8ClampedArray | null {
+  const last = (from: Instruction[] | undefined, name: string) =>
+    from?.filter((i) => i.name === name).pop()?.args[0];
+  const source = last(log, 'drawImage');
+  if (typeof source !== 'object' || source === null) return null;
+  const image = last(offScreen.get(source), 'putImageData');
+  if (typeof image !== 'object' || image === null || !('data' in image)) return null;
+  return image.data instanceof Uint8ClampedArray ? image.data : null;
 }

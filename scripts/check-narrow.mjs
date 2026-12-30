@@ -10,9 +10,9 @@
  * person watching and is invisible to anything else. Now it fails.
  */
 import { chromium } from 'playwright';
-import { builtFile, openApp, plantOnly, scorecard, served, setTime, sideways } from './lib/harness.mjs';
+import { builtFile, openApp, pictureFolder, plantOnly, scorecard, setTime, sideways } from './lib/harness.mjs';
 
-const { outDir } = await served();
+const outDir = await pictureFolder();
 const { check, finish } = scorecard();
 const browser = await chromium.launch();
 for (const [width, height, label] of [[820, 1180, 'tablet-portrait'], [1440, 900, 'desktop']]) {

@@ -12,7 +12,7 @@ import { getForm } from '../form';
 import { lightingFor } from '../palette';
 import { drawPlantElevation, drawPlantPlan } from '../plant';
 import { fitViewport } from '../viewport';
-import { installCanvas, marks, numbers, record, type Instruction } from './recorder';
+import { broken, copiedPixels, installCanvas, marks, record, type Instruction } from './recorder';
 
 /**
  * The drawing code, run for real on a canvas that only takes notes.
@@ -123,6 +123,7 @@ describe('every plant, in every month', () => {
         const form = getForm(species, plant.seed);
         draw({ ctx, light, pxPerM: 60 }, species, form, phase, size, 0, 0, phase.flowerAge, false);
         if (marks(log) === 0) missing.add(plant.speciesId);
+        if (broken(log).length > 0) throw new Error(`${plant.speciesId}, day ${doy}: a bad number was drawn`);
       }
     }
     return [...missing].sort();
@@ -149,7 +150,7 @@ describe.each(Object.entries(VIEWS))('the %s', (_name, view) => {
       const log = draw(site, time);
       expect(marks(log)).toBeGreaterThan(10);
       // One bad number and a canvas silently skips the whole shape.
-      expect(log.filter((i) => numbers(i.args).some((n) => !Number.isFinite(n)))).toEqual([]);
+      expect(broken(log)).toEqual([]);
       const count = (name: string) => log.filter((i) => i.name === name).length;
       expect(count('save')).toBe(count('restore'));
     }
@@ -168,5 +169,45 @@ describe.each(Object.entries(VIEWS))('the %s', (_name, view) => {
   it('answers to the hour and the season', () => {
     const [june, january] = [MOMENTS[0], MOMENTS[1]].map(([, t]) => JSON.stringify(draw(LONDON, t)));
     expect(june).not.toBe(january);
+  });
+});
+
+describe('the sun map', () => {
+  it('inks the ground a wall shades and leaves open ground clear', () => {
+    const { ctx, log } = record();
+    VIEWS.plan(ctx, LONDON, MOMENTS[0][1], []);
+    const pixels = copiedPixels(log);
+    const opacity = pixels === null ? [] : [...pixels].filter((_, i) => i % 4 === 3);
+    expect(Math.min(...opacity)).toBeLessThan(10);
+    expect(Math.max(...opacity)).toBeGreaterThan(40);
+  });
+});
+
+describe('the canvas that takes notes', () => {
+  // A check that cannot fail is worse than none, so each way a bad number can
+  // travel is sent once on purpose.
+  it('notices a bad number however it is sent', () => {
+    const sent = (draw: (ctx: CanvasRenderingContext2D) => void) => {
+      const { ctx, log } = record();
+      draw(ctx);
+      return broken(log).length;
+    };
+    const path = new Path2D();
+    path.lineTo(1, NaN);
+    const scratch = document.createElement('canvas');
+    scratch.getContext('2d')?.fillRect(0, 0, Infinity, 1);
+    const stop = (at: number, colour: string) => (ctx: CanvasRenderingContext2D) => {
+      const g = ctx.createLinearGradient(0, 0, 0, 9);
+      g.addColorStop(at, colour);
+      ctx.fillStyle = g;
+    };
+    expect(sent((ctx) => ctx.moveTo(NaN, 0))).toBe(1);
+    expect(sent((ctx) => ctx.fill(path))).toBe(1);
+    expect(sent((ctx) => { ctx.fillStyle = 'rgba(12, NaN, 40, 0.5)'; })).toBe(1);
+    expect(sent((ctx) => { ctx.filter = 'blur(NaNpx)'; })).toBe(1);
+    expect(sent(stop(NaN, '#fff'))).toBe(1);
+    expect(sent(stop(0, 'rgba(0, 0, 0, NaN)'))).toBe(1);
+    expect(sent((ctx) => ctx.drawImage(scratch, 0, 0))).toBe(1);
+    expect(sent(stop(0, '#fff'))).toBe(0);
   });
 });

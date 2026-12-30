@@ -244,18 +244,22 @@ function castShadows(
   }
 }
 
-/** The share of the plot in each band; marks the cells outside it on the way. */
+/** Everything off the plot reads -1, so nothing reports the sun on it. */
+function markOutside(hours: Float32Array, inside: Uint8Array): void {
+  for (let i = 0; i < hours.length; i++) if (!inside[i]) hours[i] = -1;
+}
+
+/** The share of the plot in each band, leaving out what `markOutside` marked. */
 function countBands(
   hours: Float32Array,
-  inside: Uint8Array,
   thresholds: ShadeGrid['thresholds'],
 ): ShadeGrid['bands'] {
   let full = 0;
   let partial = 0;
   let shaded = 0;
   for (let i = 0; i < hours.length; i++) {
-    if (!inside[i]) hours[i] = -1;
-    else if (hours[i] >= thresholds.fullSun) full++;
+    if (hours[i] < 0) continue;
+    if (hours[i] >= thresholds.fullSun) full++;
     else if (hours[i] >= thresholds.partial) partial++;
     else shaded++;
   }
@@ -333,7 +337,8 @@ export function computeShadeGrid(
     }
   }
 
-  return { ...grid, bands: countBands(hours, inside, thresholds) };
+  markOutside(hours, inside);
+  return { ...grid, bands: countBands(hours, thresholds) };
 }
 
 export function shadeBandLabel(hours: number, thresholds: { fullSun: number; partial: number }): string {

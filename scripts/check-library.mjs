@@ -19,7 +19,7 @@ const { check, finish } = scorecard();
 const { browser, page, errors } = await openApp(url, {
   viewport: { width: 1440, height: 900 },
   before: async (fresh) => {
-    if (slow <= 1) return;
+    if (!(slow > 1)) return; // also when it is not a number at all
     const cdp = await fresh.context().newCDPSession(fresh);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: slow });
     console.log(`  cpu throttled ${slow}x`);

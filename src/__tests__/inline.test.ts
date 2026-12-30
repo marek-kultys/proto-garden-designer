@@ -54,6 +54,17 @@ describe('folding the build into one file', () => {
     expect(html).toContain('$&$1$`');
   });
 
+  it('refuses code a browser would never find the end of', () => {
+    const using = (code: string) => () =>
+      build({ 'index.html': page(), 'assets/index-a.js': script(code), 'assets/index-a.css': style() });
+    expect(using('const a="<!--";const b="<script>"')).toThrow(/would never run/);
+    // Either half alone is harmless, and so is a comment that is closed again.
+    expect(using('const b="<script>"')).not.toThrow();
+    expect(using('const a="<!--"')).not.toThrow();
+    expect(using('const b="<script>";const a="<!--"')).not.toThrow();
+    expect(using('const a="<!-- -->";const b="<script>"')).not.toThrow();
+  });
+
   it('reads files handed over as bytes', () => {
     const bytes = (text: string) => new TextEncoder().encode(text);
     const { html } = build({

@@ -29,6 +29,21 @@ function safeInside(tag: 'script' | 'style', content: string): string {
   return content.replace(new RegExp(`</(${tag})`, 'gi'), '<\\/$1');
 }
 
+/**
+ * Whether a browser would miss the closing tag of a script with this in it.
+ *
+ * An old rule for hiding scripts in comments: after `<!--` and then `<script`,
+ * the next `</script>` closes the inner one and the page's own script never
+ * ends or runs. It is refused rather than escaped, because the same characters
+ * can be arithmetic — a minifier may write `a < !--b` with no spaces — and an
+ * escape that is right inside a string is a syntax error there.
+ */
+function hidesItsEnd(code: string): boolean {
+  const unclosed = code.slice(code.lastIndexOf('-->') + 1);
+  const comment = unclosed.indexOf('<!--');
+  return comment !== -1 && /<script[\s/>]/i.test(unclosed.slice(comment));
+}
+
 /** Rollup may hand a file over as bytes, whose `toString` is a list of numbers. */
 function textOf(source: string | Uint8Array): string {
   return typeof source === 'string' ? source : new TextDecoder().decode(source);
@@ -61,6 +76,10 @@ export function inlineEverything(): Plugin {
           const tag = new RegExp(`<script[^>]*src="[^"]*${escapeForRegExp(name)}"[^>]*>\\s*</script>`);
           if (!tag.test(html)) {
             this.error(`${name} was built but nothing in index.html loads it`);
+            return;
+          }
+          if (hidesItsEnd(output.code)) {
+            this.error(`${name} has "<!--" and then "<script" in it, so the page would never run it`);
             return;
           }
           html = html.replace(

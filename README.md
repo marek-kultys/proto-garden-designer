@@ -96,7 +96,8 @@ src/ui/       React components: the panels, the canvases, the time bar
               that is a question about plants rather than about a screen;
               plan/ holds what the plan does with a mouse, a finger and a key —
               what is *under* the cursor is model/hits.ts, for the same reason;
-              projects/ holds the sections of the Projects dialog)
+              stage/ holds the parts of the strip below it, and projects/ the
+              sections of the Projects dialog)
 scripts/      Playwright checks and screenshot capture (lib/ is what they share)
 build/        the one Vite plugin this needs — folding the whole build into a
               single self-contained index.html
@@ -203,7 +204,7 @@ easy to forget in a new handler — consecutive edits carrying the same key with
 600 ms fold into one entry.
 
 **Sixteen plant shapes, not one.** `src/render/form.ts` builds a skeleton per
-habit and `src/render/plant.ts` draws it in both plan and elevation — a tree, a
+habit and `src/render/plant/` draws it in both plan and elevation — a tree, a
 clipped column, a grass tussock, a fern shuttlecock, a tree fern on its trunk, a
 flower spire over basal leaves, a climber as a sheet of leaf on a trellis, and
 four trained trees. A plant whose habit has no draw path does not fail loudly; it

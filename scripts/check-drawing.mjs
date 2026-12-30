@@ -192,9 +192,20 @@ for (const scene of SCENES) {
   const shot = await page.locator(selector).first().screenshot();
   const goldenPath = resolve(goldenDir, `${scene.name}.png`);
 
-  if (update || !existsSync(goldenPath)) {
+  const actualPath = resolve(outDir, `${scene.name}.actual.png`);
+  const known = existsSync(goldenPath);
+
+  if (update) {
     await writeFile(goldenPath, shot);
-    report(true, scene.name, existsSync(goldenPath) ? 'reference written' : 'reference created');
+    report(true, scene.name, known ? 'reference replaced' : 'reference created');
+    continue;
+  }
+  // A reference that has gone missing is a check that is no longer being made.
+  // Writing one here would make whatever was just drawn right by definition.
+  if (!known) {
+    await writeFile(actualPath, shot);
+    report(false, scene.name, `no reference — see screenshots/${scene.name}.actual.png`);
+    failures.push(scene.name);
     continue;
   }
 
@@ -260,7 +271,6 @@ for (const scene of SCENES) {
     [golden.toString('base64'), shot.toString('base64')],
   );
 
-  const actualPath = resolve(outDir, `${scene.name}.actual.png`);
   const diffPath = resolve(outDir, `${scene.name}.diff.png`);
   await writeFile(actualPath, shot);
   await writeFile(diffPath, Buffer.from(diff.url.split(',')[1], 'base64'));
@@ -275,8 +285,8 @@ if (errors.length > 0) failures.push('console errors');
 await browser.close();
 
 if (failures.length > 0) {
-  console.log(`\n${failures.length} scene${failures.length === 1 ? '' : 's'} differ: ${failures.join(', ')}`);
-  console.log('Look at the diffs. If the change is meant, rerun with --update and say why in the commit.');
+  console.log(`\n${failures.length} scene${failures.length === 1 ? '' : 's'} wrong: ${failures.join(', ')}`);
+  console.log('Look at the pictures. If the change is meant, rerun with --update and say why in the commit.');
   process.exit(1);
 }
 console.log('\nevery scene matches its reference');
