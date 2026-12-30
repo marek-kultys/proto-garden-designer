@@ -5,6 +5,8 @@ import { SlopeSection } from './SlopeSection';
 import { ClimberPanel } from './ClimberPanel';
 import { seasonShift } from '../model/phenology';
 import { EYE_PRESETS, GROUND_PRESETS, eyeElevation } from '../model/panorama';
+import { LATITUDE_LIMIT, LONGITUDE_LIMIT } from '../model/coordinates';
+import { NumberField } from './NumberField';
 import { compassLabel, formatHour, useSun } from './useSun';
 
 /** Drag the ring to say which way north lies on the drawing. */
@@ -251,35 +253,28 @@ export function SitePanel({ extraTools }: SitePanelProps) {
       </label>
 
       <div className="field-row">
-        <label className="field">
-          <span>Latitude</span>
-          <input
-            type="number"
-            step="0.01"
-            value={site.latitude}
-            onChange={(e) => setSite({ latitude: Number(e.target.value), label: 'Custom' })}
-          />
-        </label>
-        <label className="field">
-          <span>Longitude</span>
-          <input
-            type="number"
-            step="0.01"
-            value={site.longitude}
-            onChange={(e) => setSite({ longitude: Number(e.target.value), label: 'Custom' })}
-          />
-        </label>
+        <NumberField
+          label="Latitude"
+          step={0.01}
+          limit={LATITUDE_LIMIT}
+          value={site.latitude}
+          onChange={(latitude) => setSite({ latitude, label: 'Custom' })}
+        />
+        <NumberField
+          label="Longitude"
+          step={0.01}
+          limit={LONGITUDE_LIMIT}
+          value={site.longitude}
+          onChange={(longitude) => setSite({ longitude, label: 'Custom' })}
+        />
       </div>
 
-      <label className="field">
-        <span>Altitude (m)</span>
-        <input
-          type="number"
-          step="10"
-          value={site.altitude}
-          onChange={(e) => setSite({ altitude: Number(e.target.value), label: 'Custom' })}
-        />
-      </label>
+      <NumberField
+        label="Altitude (m)"
+        step={10}
+        value={site.altitude}
+        onChange={(altitude) => setSite({ altitude, label: 'Custom' })}
+      />
 
       <label className="check">
         <input type="checkbox" checked={site.dst} onChange={() => setSite({ dst: !site.dst })} />

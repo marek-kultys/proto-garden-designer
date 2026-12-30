@@ -43,12 +43,26 @@ export function grabAt(state: AppState, p: Vec2, scale: number): DragMode {
   return { kind: 'none' };
 }
 
-/** Carry whatever is held to a new point. Returns what is held afterwards. */
-export function carry(state: AppState, held: DragMode, p: Vec2): DragMode {
+/**
+ * Carry whatever is held to a new point. Returns what is held afterwards.
+ *
+ * `inView` stops it at the edge of the plan: something let go of behind the view
+ * below, or past the edge, cannot be taken hold of again. For a plant that is
+ * asked of its middle rather than of the pointer, because the leaf it was held
+ * by may not be there when the garden is wound back to its first year.
+ */
+export function carry(
+  state: AppState,
+  held: DragMode,
+  pointer: Vec2,
+  inView: (p: Vec2) => Vec2,
+): DragMode {
+  if (held.kind === 'plant') {
+    state.movePlant(held.id, inView({ x: pointer.x - held.grabX, y: pointer.y - held.grabY }));
+    return held;
+  }
+  const p = inView(pointer);
   switch (held.kind) {
-    case 'plant':
-      state.movePlant(held.id, { x: p.x - held.grabX, y: p.y - held.grabY });
-      return held;
     case 'sight':
       state.setSightEnd(held.end, p);
       return held;

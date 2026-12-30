@@ -1,11 +1,12 @@
 import { useEffect } from 'react';
 import { isDrawingTool, type AppState } from '../../state/store';
+import { dialogIsOpen, isTyping } from '../shortcuts';
 
 /** Finish or abandon an outline; duplicate or delete the selected plant. */
 export function usePlanKeys(state: AppState, menuOpen: boolean, closeMenu: () => void): void {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof Element && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+      if (isTyping(e.target) || dialogIsOpen()) return;
 
       if (e.key === 'Escape') {
         if (menuOpen) closeMenu();

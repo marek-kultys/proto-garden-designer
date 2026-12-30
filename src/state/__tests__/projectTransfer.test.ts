@@ -41,6 +41,11 @@ describe('suggested filename', () => {
     expect(suggestFilename('Mum & Dad plot #2')).toBe(`mum-dad-plot-2${FILE_EXTENSION}`);
   });
 
+  it('writes accented letters plainly rather than leaving gaps', () => {
+    expect(suggestFilename('Żółty ogród')).toBe(`zolty-ogrod${FILE_EXTENSION}`);
+    expect(suggestFilename('Łąka Ærø Straße')).toBe(`laka-aero-strasse${FILE_EXTENSION}`);
+  });
+
   it('never produces a name that is only an extension', () => {
     for (const awkward of ['', '   ', '///', '???']) {
       const name = suggestFilename(awkward);

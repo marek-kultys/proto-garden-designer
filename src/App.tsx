@@ -7,6 +7,7 @@ import { SitePanel } from './ui/SitePanel';
 import { TimeBar } from './ui/TimeBar';
 import { ProjectsDialog } from './ui/ProjectsDialog';
 import { isDirty, useStore } from './state/store';
+import { isTyping } from './ui/shortcuts';
 import { getSpecies } from './model/plants';
 import { polygonCentroid } from './model/geometry';
 
@@ -101,8 +102,7 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
+      if (isTyping(e.target)) return;
       if (!(e.metaKey || e.ctrlKey)) return;
 
       const key = e.key.toLowerCase();

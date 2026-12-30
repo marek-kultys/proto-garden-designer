@@ -31,7 +31,13 @@ export function CurrentDesign({
         <button onClick={actions.save} disabled={!canSave}>
           Save
         </button>
-        <button onClick={actions.saveCopy} disabled={!canSave}>
+        {/* Pressing it must not take the focus out of the name box: leaving the
+            box renames the design, and the original is to keep its name. */}
+        <button
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={actions.saveCopy}
+          disabled={!canSave}
+        >
           Save as copy
         </button>
         <button onClick={actions.startNew}>New</button>

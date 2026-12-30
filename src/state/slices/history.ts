@@ -26,9 +26,45 @@ interface Snapshot {
   selectedStructureId: string | null;
 }
 
+/**
+ * Which saved design the garden on screen is, and what it looked like when kept.
+ *
+ * Only the edits that swap one design for another carry it. Without it, undoing
+ * an Open brought the old garden back under the opened design's name, and the
+ * next Save wrote one over the other. It is not on every entry, because undoing
+ * an ordinary edit made before the first save must not detach the garden from
+ * the file it has since been saved as.
+ */
+export interface ProjectIdentity {
+  projectId: string | null;
+  projectName: string;
+  savedFingerprint: string;
+}
+
 interface HistoryEntry {
   snap: Snapshot;
   label: string;
+  project?: ProjectIdentity;
+}
+
+export function identityOf(s: AppState): ProjectIdentity {
+  return {
+    projectId: s.projectId,
+    projectName: s.projectName,
+    savedFingerprint: s.savedFingerprint,
+  };
+}
+
+/**
+ * Tell the history that a saved design has been saved again, renamed or
+ * deleted, so that stepping back to it does not bring back what used to be so.
+ */
+export function retell(s: AppState, id: string, change: Partial<ProjectIdentity>) {
+  const told = (entry: HistoryEntry): HistoryEntry =>
+    entry.project?.projectId === id
+      ? { ...entry, project: { ...entry.project, ...change } }
+      : entry;
+  return { past: s.past.map(told), future: s.future.map(told) };
 }
 
 const HISTORY_LIMIT = 80;
@@ -70,7 +106,12 @@ function restore(snap: Snapshot) {
   };
 }
 
-export function pushHistory(s: AppState, label: string, coalesceKey?: string) {
+export function pushHistory(
+  s: AppState,
+  label: string,
+  coalesceKey?: string,
+  leaving?: ProjectIdentity,
+) {
   const now = Date.now();
   const merge =
     coalesceKey !== undefined &&
@@ -81,11 +122,20 @@ export function pushHistory(s: AppState, label: string, coalesceKey?: string) {
   return {
     // When merging, the entry already on the stack holds the state from before
     // the gesture began, which is precisely what undo should return to.
-    past: merge ? s.past : [...s.past, { snap: snapshot(s), label }].slice(-HISTORY_LIMIT),
+    past: merge ? s.past : [...s.past, { snap: snapshot(s), label, project: leaving }].slice(-HISTORY_LIMIT),
     // Any new edit abandons the branch you had redone away from.
     future: [] as HistoryEntry[],
     lastPushKey: coalesceKey ?? null,
     lastPushAt: now,
+  };
+}
+
+/** The way back across an entry: what is on screen now, under the same label. */
+function stepOver(s: AppState, entry: HistoryEntry): HistoryEntry {
+  return {
+    snap: snapshot(s),
+    label: entry.label,
+    project: entry.project === undefined ? undefined : identityOf(s),
   };
 }
 
@@ -110,8 +160,9 @@ export const historySlice: SliceOf<HistorySlice> = (set) => ({
       if (!entry) return {};
       return {
         ...restore(entry.snap),
+        ...entry.project,
         past: s.past.slice(0, -1),
-        future: [{ snap: snapshot(s), label: entry.label }, ...s.future].slice(0, HISTORY_LIMIT),
+        future: [stepOver(s, entry), ...s.future].slice(0, HISTORY_LIMIT),
         lastPushKey: null,
       };
     }),
@@ -122,7 +173,8 @@ export const historySlice: SliceOf<HistorySlice> = (set) => ({
       if (!entry) return {};
       return {
         ...restore(entry.snap),
-        past: [...s.past, { snap: snapshot(s), label: entry.label }].slice(-HISTORY_LIMIT),
+        ...entry.project,
+        past: [...s.past, stepOver(s, entry)].slice(-HISTORY_LIMIT),
         future: s.future.slice(1),
         lastPushKey: null,
       };

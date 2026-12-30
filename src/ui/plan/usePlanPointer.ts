@@ -2,7 +2,8 @@ import { useRef, type MouseEvent, type PointerEvent } from 'react';
 import { plantAt } from '../../model/hits';
 import type { ShadeGrid } from '../../model/shade';
 import type { Vec2 } from '../../model/types';
-import { toPlot, type Viewport } from '../../render/viewport';
+import { PLAN_EDGE_INSET } from '../../render/constants';
+import { keepInView, toPlot, type Viewport } from '../../render/viewport';
 import { isDrawingTool, type AppState } from '../../state/store';
 import { carry, grabAt, type DragMode } from './drag';
 import { useLongPress } from './useLongPress';
@@ -41,6 +42,9 @@ export function usePlanPointer(
   };
 
   const onPointerDown = (e: CanvasPointer) => {
+    // Only the main button draws and drags. The other one opens the menu, and
+    // so does Ctrl with the main one, which is how a Mac spells a right-click.
+    if (e.button !== 0 || e.ctrlKey) return;
     const p = localPoint(e);
     menu.close();
 
@@ -78,7 +82,10 @@ export function usePlanPointer(
       return;
     }
     if (drag.current.kind !== 'none') {
-      drag.current = carry(state, drag.current, p);
+      const size = e.currentTarget.getBoundingClientRect();
+      drag.current = carry(state, drag.current, p, (to) =>
+        keepInView(viewport, size, PLAN_EDGE_INSET, to),
+      );
       return;
     }
     lookAt(e.currentTarget, e.clientY, p);

@@ -17,6 +17,9 @@ export function sliceHalfWidth(depth: number): number {
   return clamp(depth, SLICE_DEPTH_RANGE.min, SLICE_DEPTH_RANGE.max) / 2;
 }
 
+/** Pixels inside the plan's edge that anything being dragged is stopped at. */
+export const PLAN_EDGE_INSET = 12;
+
 /** Minimum vertical extent the elevation strip is scaled for, in metres. */
 export const MIN_ELEVATION_HEIGHT = 5;
 

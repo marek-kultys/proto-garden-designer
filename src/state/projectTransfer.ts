@@ -27,10 +27,19 @@ const MAX_BYTES = 5_000_000;
 
 export const FILE_EXTENSION = '.json';
 
+/** Latin letters that are not a plain letter with an accent on it. */
+const PLAIN_LETTERS: Record<string, string> = {
+  ł: 'l', đ: 'd', ð: 'd', ø: 'o', ß: 'ss', æ: 'ae', œ: 'oe', þ: 'th', ı: 'i',
+};
+
 /** A filename that survives every OS: lowercase, hyphenated, nothing exotic. */
 export function suggestFilename(projectName: string): string {
   const stem = projectName
     .toLowerCase()
+    // Ż becomes z rather than a gap: the accent is split off and dropped.
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]/g, (letter) => PLAIN_LETTERS[letter] ?? letter)
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 60);

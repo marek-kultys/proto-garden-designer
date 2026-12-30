@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { describeFailure, describeLosses } from '../../state/projectFile';
-import { listProjects, type ProjectSummary } from '../../state/projectStorage';
+import { listProjects, type ProjectSummary, type StorageResult } from '../../state/projectStorage';
 import { exportProjectFile, readProjectFromFile } from '../../state/projectTransfer';
 import { currentDesign, useStore } from '../../state/store';
 
@@ -8,8 +8,6 @@ export interface Message {
   tone: 'ok' | 'warn' | 'error';
   text: string;
 }
-
-const NAMELESS: Message = { tone: 'error', text: 'A project needs a name.' };
 
 /**
  * Everything the Projects dialog can do, and what it says afterwards.
@@ -27,22 +25,28 @@ export function useProjectActions() {
 
   useEffect(() => setNameDraft(projectName), [projectName]);
 
-  /** Take up what has been typed as the name. False when it is blank. */
-  const takeName = (): boolean => {
-    const trimmed = nameDraft.trim();
-    if (trimmed.length === 0) return false;
-    if (trimmed !== projectName) useStore.getState().renameProject(trimmed);
-    return true;
-  };
+  /** Take up what has been typed as the name, if it differs and can be kept. */
+  const takeName = (): StorageResult =>
+    nameDraft.trim() === projectName
+      ? { ok: true }
+      : useStore.getState().renameProject(nameDraft);
 
   const commitName = () => {
-    if (takeName()) refresh();
-    else setNameDraft(projectName);
+    const result = takeName();
+    if (result.ok) {
+      refresh();
+      return;
+    }
+    // The box goes back to the name the design still has. A blank one says
+    // nothing more: leaving the box empty is a change of mind, not a failure.
+    setNameDraft(projectName);
+    if (nameDraft.trim().length > 0) setMessage({ tone: 'error', text: result.detail });
   };
 
   const save = () => {
-    if (!takeName()) {
-      setMessage(NAMELESS);
+    const named = takeName();
+    if (!named.ok) {
+      setMessage({ tone: 'error', text: named.detail });
       return;
     }
     const result = useStore.getState().saveProject();
@@ -55,8 +59,12 @@ export function useProjectActions() {
   };
 
   const saveCopy = () => {
-    const base = nameDraft.trim().length > 0 ? nameDraft.trim() : projectName;
-    const result = useStore.getState().saveProjectAs(`${base} copy`);
+    // Named after the design it is a copy of. A name typed and not yet taken up
+    // belongs to neither: the original keeps the one it is saved under.
+    const { projectId } = useStore.getState();
+    const typed = nameDraft.trim();
+    const original = projectId === null && typed.length > 0 ? typed : projectName;
+    const result = useStore.getState().saveProjectAs(`Copy of ${original}`);
     setMessage(
       result.ok
         ? { tone: 'ok', text: `Saved a separate copy as “${result.name}”.` }
@@ -74,8 +82,10 @@ export function useProjectActions() {
   };
 
   const remove = (id: string) => {
-    useStore.getState().deleteSavedProject(id);
-    setMessage({ tone: 'ok', text: 'Deleted.' });
+    const result = useStore.getState().deleteSavedProject(id);
+    setMessage(
+      result.ok ? { tone: 'ok', text: 'Deleted.' } : { tone: 'error', text: result.detail },
+    );
     refresh();
   };
 

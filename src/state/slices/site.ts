@@ -1,3 +1,4 @@
+import { clampLatitude, clampLongitude } from '../../model/coordinates';
 import { clampSlopeFall, normaliseSlopeDirection } from '../../model/terrain';
 import type { Site, TimeState } from '../../model/types';
 import type { SliceOf } from '../slice';
@@ -77,16 +78,19 @@ export const siteSlice: SliceOf<SiteSlice> = (set) => ({
 
   setTime: (patch) => set((s) => ({ time: { ...s.time, ...patch } })),
   /**
-   * The slope fields are brought into range on the way in.
+   * The slope and the coordinates are brought into range on the way in.
    *
-   * Everything else on the site is either free text or a figure with no bound
-   * the app relies on, but a fall the control cannot reach would leave the
-   * slider showing one garden and the drawing showing another — so it is
-   * clamped here as well as at the file boundary, and by the same rule.
+   * A fall the control cannot reach would leave the slider showing one garden
+   * and the drawing showing another — so it is clamped here as well as at the
+   * file boundary, and by the same rule. A latitude past the pole is worse: the
+   * file boundary refuses it, so a design saved with one could never be opened
+   * again. The rest is free text or a figure with no bound the app relies on.
    */
   setSite: (patch) =>
     set((s) => {
       const site = { ...s.site, ...patch };
+      if (patch.latitude !== undefined) site.latitude = clampLatitude(patch.latitude);
+      if (patch.longitude !== undefined) site.longitude = clampLongitude(patch.longitude);
       if (patch.slopeFall !== undefined) site.slopeFall = clampSlopeFall(patch.slopeFall);
       if (patch.slopeDirection !== undefined) {
         site.slopeDirection = normaliseSlopeDirection(patch.slopeDirection);

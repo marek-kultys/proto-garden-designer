@@ -84,8 +84,8 @@ beforeAll(installCanvas);
 
 /**
  * Plants the drawing leaves out in some month while they are standing there:
- * bare climbers and trained trees seen from above, and dry winter stems. Found
- * by these tests, not yet put right.
+ * dry winter stems seen from above, and one bare shrub. Found by these tests,
+ * not yet put right.
  *
  * Listed so that a new one fails and so that this can only get shorter: a plant
  * that is fixed has to be taken off.
@@ -94,14 +94,10 @@ const KNOWN_BLANK = {
   side: ['matteuccia-struthiopteris', 'tamarix-tetrandra'],
   above: [
     'acanthus-mollis', 'achillea-moonshine', 'achillea-terracotta', 'actaea-brunette',
-    'astilbe-fanal', 'campsis-radicans', 'clematis-montana', 'clematis-viticella',
-    'colchicum-autumnale', 'cordon-tree', 'crocosmia-lucifer', 'darmera-peltata',
-    'eremurus-cleopatra', 'fan-trained-tree', 'hydrangea-petiolaris',
-    'hylotelephium-herbstfreude', 'iris-pseudacorus', 'jasminum-nudiflorum', 'liatris-spicata',
-    'matteuccia-struthiopteris', 'parthenocissus-tricuspidata', 'persicaria-firetail',
-    'phlomis-amazone', 'pleached-tree', 'rosa-madame-alfred-carriere', 'tamarix-tetrandra',
-    'verbascum-gainsborough', 'veronicastrum-virginicum', 'vitis-coignetiae',
-    'wisteria-sinensis',
+    'astilbe-fanal', 'colchicum-autumnale', 'crocosmia-lucifer', 'darmera-peltata',
+    'eremurus-cleopatra', 'hylotelephium-herbstfreude', 'iris-pseudacorus', 'liatris-spicata',
+    'matteuccia-struthiopteris', 'persicaria-firetail', 'phlomis-amazone', 'tamarix-tetrandra',
+    'verbascum-gainsborough', 'veronicastrum-virginicum',
   ],
 };
 
@@ -135,6 +131,23 @@ describe('every plant, in every month', () => {
 
   it('is drawn from above', () => {
     expect(blank(drawPlantPlan)).toEqual(KNOWN_BLANK.above);
+  });
+});
+
+describe('a climber in winter', () => {
+  it('is bare wood kept to the band its leaves fill', () => {
+    const wisteria = PLANTS.find((p) => p.speciesId === 'wisteria-sinensis');
+    if (wisteria === undefined) throw new Error('no wisteria to look at');
+    const plan = (doy: number) => {
+      const { species, phase, size } = plantState(wisteria, { doy, hour: 12, year: 10 }, LONDON);
+      const { ctx, log } = record();
+      const light = lightAt(LONDON, { doy: 172, hour: 13, year: 0 });
+      const form = getForm(species, wisteria.seed);
+      drawPlantPlan({ ctx, light, pxPerM: 60 }, species, form, phase, size, 0, 0, 0, false, 0);
+      return log.filter((i) => i.name === 'fill').length;
+    };
+    expect(plan(15)).toBe(0);
+    expect(plan(172)).toBeGreaterThan(5);
   });
 });
 

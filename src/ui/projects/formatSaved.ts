@@ -8,5 +8,7 @@ export function formatSaved(iso: string, today = new Date()): string {
     at.getMonth() === today.getMonth() &&
     at.getDate() === today.getDate();
   if (sameDay) return `today at ${time}`;
-  return `${at.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}, ${time}`;
+  // The year only when it is not this one, where leaving it out would mislead.
+  const year = at.getFullYear() === today.getFullYear() ? undefined : 'numeric';
+  return `${at.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year })}, ${time}`;
 }
