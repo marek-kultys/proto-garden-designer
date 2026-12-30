@@ -24,17 +24,15 @@
  * act: look at the pictures first, and expect to say in the commit why the
  * drawing changed.
  */
-import { chromium } from 'playwright';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, resolve } from 'node:path';
+import { resolve } from 'node:path';
+import { openApp, repo } from './lib/harness.mjs';
 
 const args = process.argv.slice(2);
 const update = args.includes('--update');
 const url = args.find((a) => !a.startsWith('--')) ?? 'http://localhost:5173';
 
-const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const goldenDir = resolve(repo, 'docs/golden');
 const outDir = resolve(repo, 'screenshots');
 await mkdir(goldenDir, { recursive: true });
@@ -149,18 +147,12 @@ const failures = [];
 const report = (ok, label, detail = '') =>
   console.log(`${ok ? '  ok  ' : ' FAIL '} ${label}${detail ? ` — ${detail}` : ''}`);
 
-const browser = await chromium.launch();
 // Half scale: the picture is the same drawing at half the pixels, which keeps a
 // reference around 60 kB rather than a quarter of a megabyte in the history.
-const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 0.5 });
-const errors = [];
-page.on('pageerror', (e) => errors.push(String(e)));
-page.on('console', (m) => {
-  if (m.type() === 'error') errors.push(m.text());
+const { browser, page, errors } = await openApp(url, {
+  viewport: { width: 1440, height: 1000 },
+  deviceScaleFactor: 0.5,
 });
-
-await page.goto(url, { waitUntil: 'networkidle' });
-await page.waitForFunction(() => Boolean(window.gardenStore));
 
 for (const scene of SCENES) {
   await page.evaluate(
@@ -200,9 +192,20 @@ for (const scene of SCENES) {
   const shot = await page.locator(selector).first().screenshot();
   const goldenPath = resolve(goldenDir, `${scene.name}.png`);
 
-  if (update || !existsSync(goldenPath)) {
+  const actualPath = resolve(outDir, `${scene.name}.actual.png`);
+  const known = existsSync(goldenPath);
+
+  if (update) {
     await writeFile(goldenPath, shot);
-    report(true, scene.name, existsSync(goldenPath) ? 'reference written' : 'reference created');
+    report(true, scene.name, known ? 'reference replaced' : 'reference created');
+    continue;
+  }
+  // A reference that has gone missing is a check that is no longer being made.
+  // Writing one here would make whatever was just drawn right by definition.
+  if (!known) {
+    await writeFile(actualPath, shot);
+    report(false, scene.name, `no reference — see screenshots/${scene.name}.actual.png`);
+    failures.push(scene.name);
     continue;
   }
 
@@ -268,7 +271,6 @@ for (const scene of SCENES) {
     [golden.toString('base64'), shot.toString('base64')],
   );
 
-  const actualPath = resolve(outDir, `${scene.name}.actual.png`);
   const diffPath = resolve(outDir, `${scene.name}.diff.png`);
   await writeFile(actualPath, shot);
   await writeFile(diffPath, Buffer.from(diff.url.split(',')[1], 'base64'));
@@ -283,8 +285,8 @@ if (errors.length > 0) failures.push('console errors');
 await browser.close();
 
 if (failures.length > 0) {
-  console.log(`\n${failures.length} scene${failures.length === 1 ? '' : 's'} differ: ${failures.join(', ')}`);
-  console.log('Look at the diffs. If the change is meant, rerun with --update and say why in the commit.');
+  console.log(`\n${failures.length} scene${failures.length === 1 ? '' : 's'} wrong: ${failures.join(', ')}`);
+  console.log('Look at the pictures. If the change is meant, rerun with --update and say why in the commit.');
   process.exit(1);
 }
 console.log('\nevery scene matches its reference');

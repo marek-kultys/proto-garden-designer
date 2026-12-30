@@ -1,4 +1,4 @@
-import { plantState } from '../model/plantState';
+import { plantState, type PlantState } from '../model/plantState';
 import { bearingToCanvas } from '../model/sun';
 import { pointInPolygon } from '../model/geometry';
 import {
@@ -10,15 +10,26 @@ import {
   pixelsPerDegree,
   sight,
   type Observer,
+  type Sighting,
 } from '../model/panorama';
 import { baseHeightOf, segmentsOf, standingHeightAt } from '../model/structures';
 import { groundAt, terrainOf } from '../model/terrain';
-import type { PlantInstance, Plot, Site, TimeState, Structure } from '../model/types';
+import type { PlantInstance, Plot, Site, TimeState, Structure, Vec2 } from '../model/types';
 import { inkColour, shade, type Lighting } from './palette';
 import { getForm } from './form';
 import { drawPlantElevation } from './plant';
 import { roughLine } from './sketch';
 import { chrome } from './chrome';
+import { EARTH, EARTH_NEAR, SKY_SUN, WHITE, lettering } from './paints';
+import {
+  drawBedPanorama,
+  drawStructurePanorama,
+  drawStructureTopPanorama,
+  panoramaBeds,
+  panoramaFaces,
+  panoramaTops,
+  type PanoramaFaceOptions,
+} from './structure';
 
 /**
  * The 360° view.
@@ -41,19 +52,43 @@ export interface PanoramaScene {
   selectedStructureId: string | null;
 }
 
-import {
-  drawBedPanorama,
-  drawStructurePanorama,
-  drawStructureTopPanorama,
-  panoramaBeds,
-  panoramaFaces,
-  panoramaTops,
-  type PanoramaBed,
-  type PanoramaFace,
-  type PanoramaTop,
-} from './structure';
-
 const DEG = Math.PI / 180;
+
+/** Where the horizon is and how big a degree is, settled once per picture. */
+interface Layout {
+  width: number;
+  pxPerDeg: number;
+  /** What is really on screen, which can be wider than was asked for. */
+  fov: number;
+  horizonY: number;
+  /** Height of the viewer's eye above the datum. */
+  eye: number;
+  /** Height of the ground under any point, for plants and built work alike. */
+  ground: (p: Vec2) => number;
+}
+
+function layOut(width: number, height: number, scene: PanoramaScene): Layout {
+  const { observer } = scene;
+  const pxPerDeg = pixelsPerDegree(width, height, observer.fov);
+  const terrain = terrainOf(scene.plot, scene.site);
+  const ground = (p: Vec2) => groundAt(terrain, p);
+  return {
+    width,
+    pxPerDeg,
+    // Wider than asked for whenever the panel is too short to hold the
+    // requested field at this scale.
+    fov: effectiveFov(width, height, observer.fov),
+    // Tilting the head moves the horizon rather than the plants: the whole scene
+    // is projected from the same eye point either way, so one offset does it.
+    horizonY: height * 0.6 + observer.pitch * pxPerDeg,
+    // Standing on a slope, the eye is carried up or down with the ground under
+    // it. Everything else is then measured against that: a plant uphill is
+    // nearer eye level than its height alone suggests, and one downhill further
+    // below.
+    eye: eyeElevation(observer) + ground(observer),
+    ground,
+  };
+}
 
 export function drawPanorama(
   ctx: CanvasRenderingContext2D,
@@ -61,174 +96,140 @@ export function drawPanorama(
   height: number,
   scene: PanoramaScene,
 ): void {
-  const { light, observer, site, time } = scene;
-
-  const pxPerDeg = pixelsPerDegree(width, height, observer.fov);
-  // What is really on screen, which is wider than asked for whenever the panel
-  // is too short to hold the requested field at this scale.
-  const fov = effectiveFov(width, height, observer.fov);
-  // Tilting the head moves the horizon rather than the plants: the whole scene
-  // is projected from the same eye point either way, so one offset does it.
-  const horizonY = height * 0.6 + observer.pitch * pxPerDeg;
-  const terrain = terrainOf(scene.plot, site);
-  /*
-   * Standing on a slope, the eye is carried up or down with the ground under
-   * it. Everything else is then measured against that: a plant uphill is nearer
-   * eye level than its height alone suggests, and one downhill further below.
-   */
-  const eye = eyeElevation(observer) + groundAt(terrain, observer);
+  const { light, observer } = scene;
+  const layout = layOut(width, height, scene);
+  const { fov, horizonY, pxPerDeg } = layout;
 
   drawSky(ctx, width, horizonY, light);
   drawGround(ctx, width, height, horizonY, light);
   drawSun(ctx, scene, fov, width, pxPerDeg, horizonY);
   drawPlotEdge(ctx, scene, fov, pxPerDeg, width, horizonY);
 
-  // Far to near, so a nearby shrub genuinely hides the tree behind it.
-  const visible = scene.plants
-    .map((plant) => {
-      const state = plantState(plant, time, site);
-      const s = sight(observer, plant, site);
-      return { plant, ...state, sighting: s };
-    })
-    .filter((item) => isInView(item.sighting, item.size.spread, fov))
-    .sort((a, b) => b.sighting.distance - a.sighting.distance);
-
-  const faces = panoramaFaces(scene.structures, observer, segmentsOf).sort(
-    (a, b) => b.distance - a.distance,
-  );
-  // The coping of a wall lower than your eye. Beds carry their own soil.
-  const tops = panoramaTops(scene.structures, observer, eye);
-  // Raised beds, each one whole.
-  const beds = panoramaBeds(scene.structures, observer);
-
-  // One depth order across planting and built work: a wall can be in front of
-  // one shrub and behind another, and drawing all the walls first would make
-  // every wall either always in front or always behind.
-  type Item =
-    | { sort: number; kind: 'plant'; value: (typeof visible)[number] }
-    | { sort: number; kind: 'face'; value: PanoramaFace }
-    | { sort: number; kind: 'top'; value: PanoramaTop }
-    | { sort: number; kind: 'bed'; value: PanoramaBed };
-  const ordered: Item[] = [
-    ...visible.map((value) => ({ sort: value.sighting.distance, kind: 'plant' as const, value })),
-    ...faces.map((value) => ({ sort: value.distance, kind: 'face' as const, value })),
-    ...tops.map((value) => ({ sort: value.distance, kind: 'top' as const, value })),
-    ...beds.map((value) => ({ sort: value.distance, kind: 'bed' as const, value })),
-  ].sort((a, b) => b.sort - a.sort);
-
-  /** Height of the ground under any point, for plants and built work alike. */
-  const ground = (p: { x: number; y: number }) => groundAt(terrain, p);
-
-  const project = (p: { x: number; y: number }) => {
-    const s2 = sight(observer, p, site);
-    return { offset: s2.offset, distance: s2.distance };
-  };
-
-  for (const entry of ordered) {
-    if (entry.kind === 'bed') {
-      drawBedPanorama(ctx, entry.value, {
-        width,
-        horizonY,
-        pxPerDeg,
-        fov,
-        eye,
-        groundHeight: baseHeightOf(entry.value.structure, ground),
-        light,
-        selected: scene.selectedStructureId === entry.value.structure.id,
-        project,
-      });
-      continue;
-    }
-    if (entry.kind === 'top') {
-      drawStructureTopPanorama(ctx, entry.value, {
-        width,
-        horizonY,
-        pxPerDeg,
-        fov,
-        eye,
-        groundHeight: baseHeightOf(entry.value.structure, ground),
-        light,
-        selected: scene.selectedStructureId === entry.value.structure.id,
-        project,
-      });
-      continue;
-    }
-    if (entry.kind === 'face') {
-      drawStructurePanorama(ctx, entry.value, {
-        width,
-        horizonY,
-        pxPerDeg,
-        fov,
-        eye,
-        groundHeight: baseHeightOf(entry.value.structure, ground),
-        light,
-        selected: scene.selectedStructureId === entry.value.structure.id,
-        project,
-      });
-      continue;
-    }
-
-    const item = entry.value;
-    const { distance, offset } = item.sighting;
-    const { phase } = item;
-    if (phase.dormant) continue;
-
-    const x = width / 2 + offset * pxPerDeg;
-
-    // Ground and top of the plant as true angles from a 1.6 m eye. Working in
-    // angles rather than a flat scale is what puts the base of a near plant
-    // below the base of a far one, so the ground reads as receding.
-    /*
-     * What the plant is standing on: the soil surface of its bed if it is in
-     * one, and otherwise the ground under its feet.
-     *
-     * Asked as one question rather than added up from two, because a bed's soil
-     * is level at its own height above the ground beneath its middle. Taking
-     * the bed's height plus the ground under the *plant* instead is what made a
-     * plant float above its own bed by the height of the hillside under them.
-     */
-    const lift = standingHeightAt(item.plant, scene.structures, ground);
-    const relativeEye = eye - lift;
-    const baseAngle = (Math.atan2(relativeEye, distance) * 180) / Math.PI;
-    const topAngle = (Math.atan2(item.size.height - relativeEye, distance) * 180) / Math.PI;
-    const baseY = horizonY + baseAngle * pxPerDeg;
-    const heightPx = (baseAngle + topAngle) * pxPerDeg;
-    if (heightPx < 1.5) continue;
-
-    const dc = { ctx, light, pxPerM: heightPx / Math.max(0.05, item.size.height) };
-
-    ctx.save();
-    // Air between you and a distant plant lightens it and takes out contrast.
-    const haze = Math.min(0.5, distance / 90);
-    ctx.globalAlpha = 1 - haze * 0.55;
-    drawPlantElevation(
-      dc,
-      item.species,
-      getForm(item.species, item.plant.seed),
-      phase,
-      item.size,
-      x,
-      baseY,
-      phase.flowerAge,
-      scene.selectedId === item.plant.id,
-    );
-    ctx.restore();
-  }
+  const items = [...plantsInView(ctx, scene, layout), ...builtInView(ctx, scene, layout)];
+  // Far to near, so a nearby shrub genuinely hides the tree behind it. One order
+  // across planting and built work: a wall can be in front of one shrub and
+  // behind another, and drawing all the walls first would make every wall either
+  // always in front or always behind.
+  items.sort((a, b) => b.distance - a.distance);
+  for (const item of items) item.draw();
 
   drawCompass(ctx, width, horizonY, observer, fov, pxPerDeg, light);
+  if (items.length === 0) drawNothingHere(ctx, scene, layout);
+}
 
-  if (visible.length === 0 && faces.length === 0 && tops.length === 0 && beds.length === 0) {
-    ctx.fillStyle = inkColour(light, 0.6);
-    ctx.font = '12px ui-sans-serif, system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(
-      scene.plants.length
-        ? 'Nothing in this direction — drag to turn, or move the viewpoint on the plan'
-        : 'Add some plants to look at',
-      width / 2,
-      horizonY - 24,
-    );
-  }
+/** One thing in the view, and how far off it is. */
+interface Item {
+  distance: number;
+  draw: () => void;
+}
+
+function builtInView(ctx: CanvasRenderingContext2D, scene: PanoramaScene, layout: Layout): Item[] {
+  const { light, observer, site, structures } = scene;
+  const project = (p: Vec2) => sight(observer, p, site);
+  const optionsFor = (structure: Structure): PanoramaFaceOptions => ({
+    ...layout,
+    groundHeight: baseHeightOf(structure, layout.ground),
+    light,
+    selected: scene.selectedStructureId === structure.id,
+    project,
+  });
+
+  const faces = panoramaFaces(structures, observer, segmentsOf);
+  // The coping of a wall lower than your eye. Beds carry their own soil.
+  const tops = panoramaTops(structures, observer, layout.eye);
+  // Raised beds, each one whole.
+  const beds = panoramaBeds(structures, observer);
+  return [
+    ...faces.map((face) => ({
+      distance: face.distance,
+      draw: () => drawStructurePanorama(ctx, face, optionsFor(face.structure)),
+    })),
+    ...tops.map((top) => ({
+      distance: top.distance,
+      draw: () => drawStructureTopPanorama(ctx, top, optionsFor(top.structure)),
+    })),
+    ...beds.map((bed) => ({
+      distance: bed.distance,
+      draw: () => drawBedPanorama(ctx, bed, optionsFor(bed.structure)),
+    })),
+  ];
+}
+
+function plantsInView(ctx: CanvasRenderingContext2D, scene: PanoramaScene, layout: Layout): Item[] {
+  const { observer, site, time } = scene;
+  return scene.plants
+    .map((plant) => ({
+      plant,
+      ...plantState(plant, time, site),
+      sighting: sight(observer, plant, site),
+    }))
+    .filter((item) => isInView(item.sighting, item.size.spread, layout.fov))
+    .map((item) => ({
+      distance: item.sighting.distance,
+      draw: () => drawPlantInView(ctx, scene, layout, item),
+    }));
+}
+
+function drawPlantInView(
+  ctx: CanvasRenderingContext2D,
+  scene: PanoramaScene,
+  { width, pxPerDeg, horizonY, eye, ground }: Layout,
+  item: PlantState & { plant: PlantInstance; sighting: Sighting },
+): void {
+  const { plant, species, phase, size } = item;
+  const { distance, offset } = item.sighting;
+  if (phase.dormant) return;
+
+  /*
+   * What the plant is standing on: the soil surface of its bed if it is in one,
+   * and otherwise the ground under its feet.
+   *
+   * Asked as one question rather than added up from two, because a bed's soil is
+   * level at its own height above the ground beneath its middle. Taking the
+   * bed's height plus the ground under the *plant* instead is what made a plant
+   * float above its own bed by the height of the hillside under them.
+   */
+  const relativeEye = eye - standingHeightAt(plant, scene.structures, ground);
+  // Ground and top of the plant as true angles from the eye. Working in angles
+  // rather than a flat scale is what puts the base of a near plant below the
+  // base of a far one, so the ground reads as receding.
+  const baseAngle = (Math.atan2(relativeEye, distance) * 180) / Math.PI;
+  const topAngle = (Math.atan2(size.height - relativeEye, distance) * 180) / Math.PI;
+  const heightPx = (baseAngle + topAngle) * pxPerDeg;
+  if (heightPx < 1.5) return;
+
+  ctx.save();
+  // Air between you and a distant plant lightens it and takes out contrast.
+  ctx.globalAlpha = 1 - Math.min(0.5, distance / 90) * 0.55;
+  drawPlantElevation(
+    { ctx, light: scene.light, pxPerM: heightPx / Math.max(0.05, size.height) },
+    species,
+    getForm(species, plant.seed),
+    phase,
+    size,
+    width / 2 + offset * pxPerDeg,
+    horizonY + baseAngle * pxPerDeg,
+    phase.flowerAge,
+    scene.selectedId === plant.id,
+  );
+  ctx.restore();
+}
+
+function drawNothingHere(
+  ctx: CanvasRenderingContext2D,
+  scene: PanoramaScene,
+  { width, horizonY }: Layout,
+): void {
+  ctx.fillStyle = inkColour(scene.light, 0.6);
+  ctx.font = lettering(12);
+  ctx.textAlign = 'center';
+  ctx.fillText(
+    scene.plants.length
+      ? 'Nothing in this direction — drag to turn, or move the viewpoint on the plan'
+      : 'Add some plants to look at',
+    width / 2,
+    horizonY - 24,
+  );
 }
 
 function drawSky(
@@ -254,8 +255,8 @@ function drawGround(
   // Darker underfoot than at the horizon, which is most of what sells a ground
   // plane without drawing a single perspective line on it.
   const ground = ctx.createLinearGradient(0, horizonY, 0, height);
-  ground.addColorStop(0, shade('#cfc7ac', light, { value: 1.02, tintStrength: 0.6 }));
-  ground.addColorStop(1, shade('#8f8a6f', light, { value: 0.92, tintStrength: 0.6 }));
+  ground.addColorStop(0, shade(EARTH, light, { value: 1.02, tintStrength: 0.6 }));
+  ground.addColorStop(1, shade(EARTH_NEAR, light, { value: 0.92, tintStrength: 0.6 }));
   ctx.fillStyle = ground;
   ctx.fillRect(0, horizonY, width, height - horizonY);
 
@@ -345,14 +346,14 @@ function drawSun(
 
   ctx.save();
   const glow = ctx.createRadialGradient(x, y, 0, x, y, r * 6);
-  glow.addColorStop(0, `rgba(255, 226, 156, ${0.5 * light.daylight + 0.08})`);
-  glow.addColorStop(1, 'rgba(255, 226, 156, 0)');
+  glow.addColorStop(0, SKY_SUN.glow(0.5 * light.daylight + 0.08));
+  glow.addColorStop(1, SKY_SUN.glow(0));
   ctx.fillStyle = glow;
   ctx.beginPath();
   ctx.arc(x, y, r * 6, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.fillStyle = light.altitude > 0 ? 'rgba(252, 226, 140, 0.95)' : 'rgba(214, 178, 150, 0.7)';
+  ctx.fillStyle = light.altitude > 0 ? SKY_SUN.up : SKY_SUN.down;
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);
   ctx.fill();
@@ -370,7 +371,7 @@ function drawCompass(
   light: Lighting,
 ): void {
   ctx.save();
-  ctx.font = '10px ui-sans-serif, system-ui, sans-serif';
+  ctx.font = lettering(10);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
 
@@ -425,7 +426,7 @@ export function drawObserverOnPlan(
   ctx.arc(screen.x, screen.y, 8, 0, Math.PI * 2);
   ctx.fillStyle = chrome('accent');
   ctx.fill();
-  ctx.strokeStyle = '#fff';
+  ctx.strokeStyle = WHITE;
   ctx.lineWidth = 2;
   ctx.stroke();
 

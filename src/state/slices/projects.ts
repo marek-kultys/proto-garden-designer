@@ -10,12 +10,13 @@ import {
   newProjectId,
   readProject,
   writeProject,
+  type StorageResult,
 } from '../projectStorage';
 import type { PlantInstance, Structure } from '../../model/types';
 import { newId } from '../ids';
 import type { SliceOf } from '../slice';
 import type { AppState } from '../store';
-import { pushHistory } from './history';
+import { identityOf, pushHistory, retell } from './history';
 import { DEFAULT_PLOT } from './plot';
 import { DEFAULT_SITE } from './site';
 
@@ -54,7 +55,11 @@ export function designFingerprint(design: Design): string {
 }
 
 export function isDirty(s: AppState): boolean {
-  return designFingerprint(currentDesign(s)) !== s.savedFingerprint;
+  // Nothing in this browser holds a design with no project id, however it got
+  // here — an import, or one whose saved copy was deleted — so there is
+  // something to lose unless it is the garden the app starts with.
+  const kept = s.projectId === null ? EMPTY_FINGERPRINT : s.savedFingerprint;
+  return designFingerprint(currentDesign(s)) !== kept;
 }
 
 /**
@@ -81,7 +86,7 @@ function applyDesign(
   const midY = (Math.min(...ys) + Math.max(...ys)) / 2;
 
   return {
-    ...pushHistory(s, label),
+    ...pushHistory(s, label, undefined, identityOf(s)),
     plot: design.plot,
     plants,
     structures: design.structures,
@@ -120,11 +125,12 @@ export interface ProjectsSlice {
   saveProject: () => SaveOutcome;
   /** Save under a new name, leaving the original where it was. */
   saveProjectAs: (name: string) => SaveOutcome;
-  renameProject: (name: string) => void;
+  /** The name on screen only changes once the saved one has. */
+  renameProject: (name: string) => StorageResult;
   openProject: (id: string) => OpenOutcome;
   /** Put an already-parsed design on screen, as an unsaved project. */
   importDesign: (name: string, design: Design) => void;
-  deleteSavedProject: (id: string) => void;
+  deleteSavedProject: (id: string) => StorageResult;
 }
 
 export const projectsSlice: SliceOf<ProjectsSlice> = (set, get) => ({
@@ -134,7 +140,7 @@ export const projectsSlice: SliceOf<ProjectsSlice> = (set, get) => ({
 
   newProject: () =>
     set((s) => ({
-      ...pushHistory(s, 'New project'),
+      ...pushHistory(s, 'New project', undefined, identityOf(s)),
       plot: DEFAULT_PLOT,
       plants: [],
       structures: [],
@@ -155,7 +161,8 @@ export const projectsSlice: SliceOf<ProjectsSlice> = (set, get) => ({
     const design = currentDesign(s);
     const result = writeProject(id, makeProjectFile(s.projectName, design, new Date()));
     if (!result.ok) return { ok: false, detail: result.detail };
-    set({ projectId: id, savedFingerprint: designFingerprint(design) });
+    const savedFingerprint = designFingerprint(design);
+    set({ projectId: id, savedFingerprint, ...retell(s, id, { savedFingerprint }) });
     return { ok: true, name: s.projectName };
   },
 
@@ -173,14 +180,14 @@ export const projectsSlice: SliceOf<ProjectsSlice> = (set, get) => ({
 
   renameProject: (name) => {
     const trimmed = name.trim();
-    if (trimmed.length === 0) return;
+    if (trimmed.length === 0) return { ok: false, detail: 'A project needs a name.' };
     const s = get();
 
     // Never saved, so the name lives only on screen and there is nothing that
     // could disagree with it.
     if (s.projectId === null) {
       set({ projectName: trimmed });
-      return;
+      return { ok: true };
     }
 
     // Rewrite the *stored* design under the new name rather than the current
@@ -188,7 +195,7 @@ export const projectsSlice: SliceOf<ProjectsSlice> = (set, get) => ({
     const stored = readProject(s.projectId);
     if (stored === null || !stored.ok) {
       set({ projectName: trimmed });
-      return;
+      return { ok: true };
     }
 
     /*
@@ -204,7 +211,10 @@ export const projectsSlice: SliceOf<ProjectsSlice> = (set, get) => ({
       s.projectId,
       renamedProjectFile(trimmed, stored.design, stored.savedAt),
     );
-    if (result.ok) set({ projectName: trimmed });
+    if (result.ok) {
+      set({ projectName: trimmed, ...retell(s, s.projectId, { projectName: trimmed }) });
+    }
+    return result;
   },
 
   openProject: (id) => {
@@ -229,9 +239,15 @@ export const projectsSlice: SliceOf<ProjectsSlice> = (set, get) => ({
   },
 
   deleteSavedProject: (id) => {
-    deleteStoredProject(id);
+    const result = deleteStoredProject(id);
+    if (!result.ok) return result;
     // Deleting the design that is open leaves it on screen but no longer
-    // stored, which is exactly the state of one that was never saved.
-    if (get().projectId === id) set({ projectId: null });
+    // stored, which is exactly the state of one that was never saved. The same
+    // goes for one that undo could still bring back.
+    set((s) => ({
+      ...retell(s, id, { projectId: null }),
+      projectId: s.projectId === id ? null : s.projectId,
+    }));
+    return result;
   },
 });

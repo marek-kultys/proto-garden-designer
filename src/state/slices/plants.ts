@@ -4,6 +4,7 @@ import type { PlantInstance, Vec2 } from '../../model/types';
 import { newId } from '../ids';
 import type { SliceOf } from '../slice';
 import { pushHistory } from './history';
+import { clamp } from '../../model/numbers';
 
 /**
  * How old a plant is when it goes in, in years of growth already made.
@@ -89,7 +90,7 @@ export const plantsSlice: SliceOf<PlantsSlice> = (set) => ({
       // Offset by a share of the mature spread so the copy lands beside its
       // parent rather than exactly on top of it, where it would be invisible
       // and impossible to grab.
-      const step = Math.max(0.4, Math.min(2.5, spread * 0.55));
+      const step = clamp(spread * 0.55, 0.4, 2.5);
       // Down and to the right reads as "the next one along" and is what you
       // want nine times in ten — but a plant near the bottom or right edge
       // threw its copy off the plot entirely, where it is drawn outside the

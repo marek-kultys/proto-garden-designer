@@ -1,3 +1,4 @@
+import { clamp01 } from '../model/numbers';
 import type { ShadeGrid } from '../model/shade';
 import { mix, rgbToCss, hexToRgb } from './palette';
 import type { Viewport } from './viewport';
@@ -40,7 +41,7 @@ export const BAND_SWATCHES = {
 };
 
 function rampAt(t: number): { r: number; g: number; b: number } {
-  const clamped = Math.max(0, Math.min(1, t));
+  const clamped = clamp01(t);
   const pos = clamped * (SHADE_RAMP.length - 1);
   const i = Math.floor(pos);
   const j = Math.min(SHADE_RAMP.length - 1, i + 1);
@@ -73,7 +74,7 @@ export function drawShadeOverlay(
       continue;
     }
     // Shade fraction: 0 = sun all day (left clear), 1 = never in direct sun.
-    const shadeFraction = Math.max(0, Math.min(1, 1 - hours / grid.maxHours));
+    const shadeFraction = clamp01(1 - hours / grid.maxHours);
     const colour = rampAt(shadeFraction);
     data[o] = colour.r;
     data[o + 1] = colour.g;

@@ -10,46 +10,25 @@
  *   node scripts/check-mobile.mjs [url] [outDir]
  */
 import { chromium, devices } from 'playwright';
-import { mkdir } from 'node:fs/promises';
+import { openApp, plantOnly, scorecard, served, setTime } from './lib/harness.mjs';
 
-const url = process.argv[2] ?? 'http://localhost:4173';
-const outDir = process.argv[3] ?? 'screenshots';
-await mkdir(outDir, { recursive: true });
-
+const { url, outDir } = await served();
+const { check, finish } = scorecard();
 const browser = await chromium.launch();
-const failures = [];
-const check = (ok, label, detail = '') => {
-  console.log(`${ok ? '  ok  ' : ' FAIL '} ${label}${detail ? ` — ${detail}` : ''}`);
-  if (!ok) failures.push(label);
-};
 
 for (const name of ['iPhone 13 Mini', 'iPhone 15 Pro Max']) {
   const profile = devices[name];
   console.log(`\n${name} (${profile.viewport.width}×${profile.viewport.height})`);
 
-  const context = await browser.newContext({ ...profile });
-  const page = await context.newPage();
-  const errors = [];
-  page.on('pageerror', (e) => errors.push(String(e)));
-  page.on('console', (m) => {
-    if (m.type() === 'error') errors.push(m.text());
-  });
-
-  await page.goto(url, { waitUntil: 'networkidle' });
-  await page.waitForFunction(() => Boolean(window.gardenStore));
-
-  await page.evaluate(() => {
-    const s = window.gardenStore.getState();
-    for (const [id, x, y] of [
-      ['eucalyptus-gunnii', 3, 3],
-      ['magnolia-soulangeana', 9, 3],
-      ['allium-purple-sensation', 6, 5],
-      ['cosmos-bipinnatus', 8, 6],
-      ['cornus-midwinter-fire', 11, 7],
-    ]) s.addPlant(id, { x, y });
-    s.select(null);
-    s.setTime({ doy: 200, hour: 15, year: 6 });
-  });
+  const { page, errors } = await openApp(url, { browser, ...profile });
+  await plantOnly(page, [
+    ['eucalyptus-gunnii', 3, 3],
+    ['magnolia-soulangeana', 9, 3],
+    ['allium-purple-sensation', 6, 5],
+    ['cosmos-bipinnatus', 8, 6],
+    ['cornus-midwinter-fire', 11, 7],
+  ]);
+  await setTime(page, { doy: 200, hour: 15, year: 6 });
   await page.waitForTimeout(350);
 
   const metrics = await page.evaluate(() => {
@@ -117,12 +96,8 @@ for (const name of ['iPhone 13 Mini', 'iPhone 15 Pro Max']) {
   await page.screenshot({ path: `${outDir}/mobile-${name.replace(/\W+/g, '-')}-site.png` });
 
   check(errors.length === 0, 'no console errors', errors.slice(0, 2).join(' | '));
-  await context.close();
+  await page.close();
 }
 
 await browser.close();
-if (failures.length) {
-  console.error(`\n${failures.length} check(s) failed`);
-  process.exit(1);
-}
-console.log('\nall mobile checks passed');
+finish('all mobile checks passed');

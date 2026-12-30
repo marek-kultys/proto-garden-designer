@@ -10,39 +10,25 @@
  * person watching and is invisible to anything else. Now it fails.
  */
 import { chromium } from 'playwright';
-import { mkdir } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
-import { dirname, resolve } from 'node:path';
+import { builtFile, openApp, pictureFolder, plantOnly, scorecard, setTime, sideways } from './lib/harness.mjs';
 
-const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const file = process.argv[2] ?? resolve(repo, 'dist/index.html');
-const outDir = process.argv[3] ?? 'screenshots';
-await mkdir(outDir, { recursive: true });
-
-const failures = [];
+const outDir = await pictureFolder();
+const { check, finish } = scorecard();
 const browser = await chromium.launch();
-for (const [w, h, label] of [[820, 1180, 'tablet-portrait'], [1440, 900, 'desktop']]) {
-  const page = await browser.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: 2 });
-  await page.goto(`file://${file}`);
-  await page.waitForFunction(() => Boolean(window.gardenStore), { timeout: 15000 });
-  await page.evaluate(() => {
-    const s = window.gardenStore.getState();
-    for (const [id, x, y] of [['betula-jacquemontii', 4, 3], ['acer-osakazuki', 9, 6.5], ['taxus-baccata', 12, 5], ['lavandula-hidcote', 6, 5]]) s.addPlant(id, { x, y });
-    s.select(null);
-    s.setTime({ doy: 288, hour: 14, year: 15 });
+for (const [width, height, label] of [[820, 1180, 'tablet-portrait'], [1440, 900, 'desktop']]) {
+  const { page, errors } = await openApp(builtFile('dist/index.html'), {
+    browser,
+    viewport: { width, height },
+    deviceScaleFactor: 2,
   });
+  await plantOnly(page, [['betula-jacquemontii', 4, 3], ['acer-osakazuki', 9, 6.5], ['taxus-baccata', 12, 5], ['lavandula-hidcote', 6, 5]]);
+  await setTime(page, { doy: 288, hour: 14, year: 15 });
   await page.waitForTimeout(400);
-  const m = await page.evaluate(() => ({ scrollW: document.documentElement.scrollWidth, clientW: document.documentElement.clientWidth }));
+  const { overflows, scrollW, clientW } = await sideways(page);
   await page.screenshot({ path: `${outDir}/narrow-${label}.png`, fullPage: label === 'tablet-portrait' });
-  const sideways = m.scrollW > m.clientW;
-  if (sideways) failures.push(label);
-  console.log(`${label} ${w}x${h}: scrollW=${m.scrollW} clientW=${m.clientW} -> ${sideways ? 'SIDEWAYS SCROLL' : 'ok'}`);
+  check(!overflows, `${label} does not scroll sideways`, `${scrollW} in ${clientW}`);
+  check(errors.length === 0, `${label} has no console or page errors`, errors.join(' | '));
   await page.close();
 }
 await browser.close();
-console.log(
-  failures.length === 0
-    ? 'no sideways scroll at any width'
-    : `sideways scroll at: ${failures.join(', ')}`,
-);
-process.exit(failures.length === 0 ? 0 : 1);
+finish('no sideways scroll at any width');

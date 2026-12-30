@@ -5,27 +5,11 @@
  *
  *   node scripts/check-habits.mjs [url] [outDir]
  */
-import { chromium } from 'playwright';
-import { mkdir } from 'node:fs/promises';
+import { openApp, scorecard, served } from './lib/harness.mjs';
 
-const url = process.argv[2] ?? 'http://localhost:4173';
-const outDir = process.argv[3] ?? 'screenshots';
-await mkdir(outDir, { recursive: true });
-
-const failures = [];
-const check = (ok, label, detail = '') => {
-  console.log(`${ok ? '  ok  ' : ' FAIL '} ${label}${detail ? ` — ${detail}` : ''}`);
-  if (!ok) failures.push(label);
-};
-
-const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
-const errors = [];
-page.on('pageerror', (e) => errors.push(String(e)));
-page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-
-await page.goto(url, { waitUntil: 'networkidle' });
-await page.waitForFunction(() => Boolean(window.gardenStore));
+const { url, outDir } = await served();
+const { check, finish } = scorecard();
+const { browser, page, errors } = await openApp(url, { viewport: { width: 1440, height: 960 } });
 
 // One representative of each new habit, plus a familiar tree for scale.
 const NEW_HABITS = [
@@ -101,8 +85,4 @@ await page.screenshot({ path: `${outDir}/habits-winter.png` });
 check(errors.length === 0, 'no console or page errors', errors.slice(0, 3).join(' | '));
 
 await browser.close();
-if (failures.length) {
-  console.error(`\n${failures.length} failure(s)`);
-  process.exit(1);
-}
-console.log('\nall habit checks passed');
+finish('all habit checks passed');

@@ -1,3 +1,4 @@
+import { clamp, clamp01, smoothstep } from './numbers';
 import type { Phase, Site, Species, StandingWindow } from './types';
 
 /**
@@ -31,14 +32,8 @@ export function seasonShift(site: Site): SeasonShift {
     DAYS_PER_DEGREE_LAT * (site.latitude - REF_LATITUDE) +
     (DAYS_PER_100M * (site.altitude - REF_ALTITUDE)) / 100;
   // Clamped so an extreme entry bends the seasons without inverting them.
-  const spring = Math.max(-45, Math.min(45, raw));
+  const spring = clamp(raw, -45, 45);
   return { spring, autumn: -spring, seasonDelta: -2 * spring };
-}
-
-function smoothstep(edge0: number, edge1: number, x: number): number {
-  if (edge1 <= edge0) return x >= edge1 ? 1 : 0;
-  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
-  return t * t * (3 - 2 * t);
 }
 
 /** A bell that rises over the first fifth of the window and falls over the last third. */
@@ -95,7 +90,7 @@ function windowProgress(start: number, end: number, doy: number): number {
   const span = end > start ? end - start : end + 365 - start;
   if (span <= 0) return 0;
   const offset = doy >= start ? doy - start : doy + 365 - start;
-  return Math.max(0, Math.min(1, offset / span));
+  return clamp01(offset / span);
 }
 
 interface Anchors {
@@ -204,14 +199,14 @@ const MONTHS = [
 const MONTH_STARTS = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
 
 export function doyToLabel(doy: number): string {
-  const d = Math.max(1, Math.min(365, Math.round(doy)));
+  const d = clamp(Math.round(doy), 1, 365);
   let m = 11;
   while (m > 0 && MONTH_STARTS[m] >= d) m--;
   return `${d - MONTH_STARTS[m]} ${MONTHS[m]}`;
 }
 
 export function doyToShortLabel(doy: number): string {
-  const d = Math.max(1, Math.min(365, Math.round(doy)));
+  const d = clamp(Math.round(doy), 1, 365);
   let m = 11;
   while (m > 0 && MONTH_STARTS[m] >= d) m--;
   return MONTHS[m].slice(0, 3);

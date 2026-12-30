@@ -9,9 +9,10 @@ import {
   normaliseBearing,
   type Observer,
 } from '../../model/panorama';
-import type { Vec2 } from '../../model/types';
+import type { Plot, Vec2 } from '../../model/types';
 import type { SliceOf } from '../slice';
 import type { AppState } from '../store';
+import { clamp } from '../../model/numbers';
 
 /** Which drawing occupies the strip under the plan. */
 export type StageView = 'elevation' | 'panorama';
@@ -58,6 +59,16 @@ export interface ViewSlice {
   toggle: (key: 'showShadows' | 'showGrid' | 'showOverlay' | 'playing') => void;
 }
 
+/** A point brought back to the plot, or to a margin's width outside it. */
+function withinReach(p: Vec2, plot: Plot): Vec2 {
+  const b = polygonBounds(plot);
+  const margin = Math.max(1, Math.max(b.maxX - b.minX, b.maxY - b.minY) * 0.12);
+  return {
+    x: clamp(p.x, b.minX - margin, b.maxX + margin),
+    y: clamp(p.y, b.minY - margin, b.maxY + margin),
+  };
+}
+
 export const viewSlice: SliceOf<ViewSlice> = (set) => ({
   sightLine: { a: { x: 0.5, y: 5 }, b: { x: 13.5, y: 5 } },
   sliceDepth: DEFAULT_SLICE_DEPTH,
@@ -80,12 +91,14 @@ export const viewSlice: SliceOf<ViewSlice> = (set) => ({
   showOverlay: false,
   playing: false,
 
-  setSightEnd: (end, p) => set((s) => ({ sightLine: { ...s.sightLine, [end]: p } })),
+  // Undo does not cover the sight line, so an end that got away would be gone.
+  setSightEnd: (end, p) =>
+    set((s) => ({ sightLine: { ...s.sightLine, [end]: withinReach(p, s.plot) } })),
 
   setSliceDepth: (metres) =>
     set({
       sliceDepth: Number.isFinite(metres)
-        ? Math.max(SLICE_DEPTH_RANGE.min, Math.min(SLICE_DEPTH_RANGE.max, metres))
+        ? clamp(metres, SLICE_DEPTH_RANGE.min, SLICE_DEPTH_RANGE.max)
         : DEFAULT_SLICE_DEPTH,
     }),
 
@@ -99,18 +112,7 @@ export const viewSlice: SliceOf<ViewSlice> = (set) => ({
    * is off the plan, or hidden behind the view below, there is no way to take
    * hold of it again and the 360° view is stuck wherever it was left.
    */
-  moveObserver: (p) =>
-    set((s) => {
-      const b = polygonBounds(s.plot);
-      const margin = Math.max(1, Math.max(b.maxX - b.minX, b.maxY - b.minY) * 0.12);
-      return {
-        observer: {
-          ...s.observer,
-          x: Math.max(b.minX - margin, Math.min(b.maxX + margin, p.x)),
-          y: Math.max(b.minY - margin, Math.min(b.maxY + margin, p.y)),
-        },
-      };
-    }),
+  moveObserver: (p) => set((s) => ({ observer: { ...s.observer, ...withinReach(p, s.plot) } })),
 
   centreObserver: () =>
     set((s) => ({ observer: { ...s.observer, ...polygonCentroid(s.plot) } })),

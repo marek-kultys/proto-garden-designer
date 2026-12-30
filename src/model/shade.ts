@@ -6,7 +6,16 @@ import { plantAge, sizeAt } from './growth';
 import { dayLength, solarPosition } from './sun';
 import { casterOf, groundOffsetAt, sweptPolygons } from './structures';
 import { shadowCastOnSlope, terrainOf } from './terrain';
-import type { Phase, PlantInstance, Plot, Site, Species, Structure, TimeState } from './types';
+import type {
+  Phase,
+  PlantInstance,
+  Plot,
+  Site,
+  Species,
+  Structure,
+  TimeState,
+  Vec2,
+} from './types';
 
 /**
  * How much light a canopy stops.
@@ -75,6 +84,190 @@ export interface ShadeOptions {
   maxCells?: number;
 }
 
+/** The squares the plot is measured in, and what has been worked out for each. */
+interface Cells {
+  cols: number;
+  rows: number;
+  cellSize: number;
+  originX: number;
+  originY: number;
+  /** Whether each square's middle is on the plot. */
+  inside: Uint8Array;
+  /** The share of the sun reaching each square at the moment being measured. */
+  transmit: Float32Array;
+}
+
+function cellsOver(plot: Plot, wanted: number, maxCells: number): Cells {
+  const bounds = polygonBounds(plot);
+  const width = Math.max(1, bounds.maxX - bounds.minX);
+  const height = Math.max(1, bounds.maxY - bounds.minY);
+  const cellSize = Math.max(wanted, width / maxCells, height / maxCells);
+  const cols = Math.max(1, Math.ceil(width / cellSize));
+  const rows = Math.max(1, Math.ceil(height / cellSize));
+
+  const inside = new Uint8Array(cols * rows);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const p = {
+        x: bounds.minX + (c + 0.5) * cellSize,
+        y: bounds.minY + (r + 0.5) * cellSize,
+      };
+      inside[r * cols + c] = pointInPolygon(p, plot) ? 1 : 0;
+    }
+  }
+  return {
+    cols,
+    rows,
+    cellSize,
+    originX: bounds.minX,
+    originY: bounds.minY,
+    inside,
+    transmit: new Float32Array(cols * rows),
+  };
+}
+
+/** The squares a box in plot metres can touch, so nothing walks the whole plot. */
+function cellRange(cells: Cells, minX: number, minY: number, maxX: number, maxY: number) {
+  const { cols, rows, cellSize, originX, originY } = cells;
+  return {
+    c0: Math.max(0, Math.floor((minX - originX) / cellSize)),
+    c1: Math.min(cols - 1, Math.ceil((maxX - originX) / cellSize)),
+    r0: Math.max(0, Math.floor((minY - originY) / cellSize)),
+    r1: Math.min(rows - 1, Math.ceil((maxY - originY) / cellSize)),
+  };
+}
+
+/**
+ * Take `keep` of the light off every cell the polygon covers.
+ *
+ * Walls, raised beds and anything grown flat all shade a piece of ground rather
+ * than an ellipse of it, so they all end up here.
+ */
+function shadePolygon(cells: Cells, poly: Vec2[], keep: number): void {
+  if (poly.length < 3) return;
+  const { cols, cellSize, originX, originY, inside, transmit } = cells;
+  const box = polygonBounds(poly);
+  const { c0, c1, r0, r1 } = cellRange(cells, box.minX, box.minY, box.maxX, box.maxY);
+
+  for (let r = r0; r <= r1; r++) {
+    const y = originY + (r + 0.5) * cellSize;
+    for (let c = c0; c <= c1; c++) {
+      const idx = r * cols + c;
+      if (!inside[idx] || transmit[idx] === 0) continue;
+      const x = originX + (c + 0.5) * cellSize;
+      if (pointInPolygon({ x, y }, poly)) transmit[idx] *= keep;
+    }
+  }
+}
+
+/** The longest shadow measured, in metres. Longer than any plot. */
+const LONGEST_SHADOW = 60;
+
+/** A canopy's shadow: its own circle, stretched along the ground from the sun. */
+function shadeCanopy(cells: Cells, caster: Caster, cast: ShadowCast): void {
+  const { cols, cellSize, originX, originY, inside, transmit } = cells;
+  const { ux, uy, reach } = cast;
+  const len = Math.min(LONGEST_SHADOW, caster.size.height * reach);
+  const a = caster.size.spread / 2 + len / 2;
+  const b = caster.size.spread / 2;
+  if (a <= 0 || b <= 0) return;
+  // The shadow of something standing `base` metres up starts that much further
+  // along the ground before it begins.
+  const lift = Math.min(LONGEST_SHADOW, caster.base * reach);
+  const cx = caster.plant.x + ux * (lift + len / 2);
+  const cy = caster.plant.y + uy * (lift + len / 2);
+  const rad = a + b;
+  const { c0, c1, r0, r1 } = cellRange(cells, cx - rad, cy - rad, cx + rad, cy + rad);
+  const keep = 1 - caster.density;
+
+  for (let r = r0; r <= r1; r++) {
+    const py = originY + (r + 0.5) * cellSize - cy;
+    const rowBase = r * cols;
+    for (let c = c0; c <= c1; c++) {
+      if (!inside[rowBase + c]) continue;
+      const px = originX + (c + 0.5) * cellSize - cx;
+      const along = (px * ux + py * uy) / a;
+      const across = (px * -uy + py * ux) / b;
+      if (along * along + across * across <= 1) transmit[rowBase + c] *= keep;
+    }
+  }
+}
+
+type ShadowCast = ReturnType<typeof shadowCastOnSlope>;
+type Caster = ReturnType<typeof castersOf>[number];
+type BuiltCaster = NonNullable<ReturnType<typeof casterOf>>;
+
+/** Each plant's size and density, settled once for this year and day. */
+function castersOf(plants: PlantInstance[], structures: Structure[], site: Site, time: TimeState) {
+  return plants
+    .map((plant) => {
+      const species = getSpecies(plant.speciesId);
+      const phase = phaseAt(species, time.doy, site);
+      const size = sizeAt(species, plantAge(plant.plantedAge, time.year));
+      // A plant in a raised bed starts from the top of it, so its shadow both
+      // lengthens and starts further out. Ignoring this would make a bed purely
+      // cosmetic in the one view where it does measurable work.
+      const base = groundOffsetAt(plant, structures);
+      // Anything grown flat is shaded as the band it occupies rather than as a
+      // disc of its spread; see `flat.ts` for why that is not a detail.
+      const flat = isTrainedFlat(species);
+      return { plant, size, base, flat, density: canopyDensity(species, phase) };
+    })
+    .filter((c) => c.density > 0.01);
+}
+
+/** Everything's shadow at one moment, left in `cells.transmit`. */
+function castShadows(
+  cells: Cells,
+  casters: Caster[],
+  built: BuiltCaster[],
+  cast: ShadowCast,
+): void {
+  for (const caster of casters) {
+    if (caster.flat) {
+      const ground = flatShadow(caster.plant, caster.size, caster.base, cast, LONGEST_SHADOW);
+      shadePolygon(cells, ground, 1 - caster.density);
+    } else {
+      shadeCanopy(cells, caster, cast);
+    }
+  }
+  for (const structure of built) {
+    const drop = Math.min(LONGEST_SHADOW, structure.height * cast.reach);
+    // A bed can be concave, so its swept ground is several polygons rather than
+    // one hull. They overlap, which is harmless only because a built thing is
+    // opaque: nothing survives being shaded twice.
+    for (const foot of structure.footprints) {
+      for (const part of sweptPolygons(foot, cast.ux * drop, cast.uy * drop)) {
+        shadePolygon(cells, part, structure.transmission);
+      }
+    }
+  }
+}
+
+/** Everything off the plot reads -1, so nothing reports the sun on it. */
+function markOutside(hours: Float32Array, inside: Uint8Array): void {
+  for (let i = 0; i < hours.length; i++) if (!inside[i]) hours[i] = -1;
+}
+
+/** The share of the plot in each band, leaving out what `markOutside` marked. */
+function countBands(
+  hours: Float32Array,
+  thresholds: ShadeGrid['thresholds'],
+): ShadeGrid['bands'] {
+  let full = 0;
+  let partial = 0;
+  let shaded = 0;
+  for (let i = 0; i < hours.length; i++) {
+    if (hours[i] < 0) continue;
+    if (hours[i] >= thresholds.fullSun) full++;
+    else if (hours[i] >= thresholds.partial) partial++;
+    else shaded++;
+  }
+  const total = full + partial + shaded;
+  if (total === 0) return { fullSun: 0, partial: 0, shade: 0 };
+  return { fullSun: full / total, partial: partial / total, shade: shaded / total };
+}
+
 /**
  * Accumulated hours of direct sun per square metre of plot, for one day.
  *
@@ -99,229 +292,53 @@ export function computeShadeGrid(
   structures: Structure[] = [],
   opts: ShadeOptions = {},
 ): ShadeGrid {
-  const stepMinutes = opts.stepMinutes ?? 15;
-  const maxCells = opts.maxCells ?? 150;
-  const bounds = polygonBounds(plot);
-  const width = Math.max(1, bounds.maxX - bounds.minX);
-  const height = Math.max(1, bounds.maxY - bounds.minY);
-
-  let cellSize = opts.cellSize ?? 0.25;
-  cellSize = Math.max(cellSize, width / maxCells, height / maxCells);
-
-  const cols = Math.max(1, Math.ceil(width / cellSize));
-  const rows = Math.max(1, Math.ceil(height / cellSize));
-  const n = cols * rows;
-
-  const hours = new Float32Array(n);
-  const inside = new Uint8Array(n);
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const p = {
-        x: bounds.minX + (c + 0.5) * cellSize,
-        y: bounds.minY + (r + 0.5) * cellSize,
-      };
-      inside[r * cols + c] = pointInPolygon(p, plot) ? 1 : 0;
-    }
+  const cells = cellsOver(plot, opts.cellSize ?? 0.25, opts.maxCells ?? 150);
+  const { cols, rows, cellSize, originX, originY, inside, transmit } = cells;
+  const hours = new Float32Array(cols * rows);
+  const day = dayLength(site, time.doy, calendarYear);
+  const maxHours = Math.max(0, day.daylight);
+  const thresholds = bandThresholds(maxHours);
+  const grid = { cols, rows, cellSize, originX, originY, hours, maxHours, thresholds };
+  if (day.sunrise === null || day.sunset === null || day.daylight <= 0) {
+    return { ...grid, bands: { fullSun: 0, partial: 0, shade: 1 } };
   }
 
   const terrain = terrainOf(plot, site);
-  const day = dayLength(site, time.doy, calendarYear);
-  const empty: ShadeGrid = {
-    cols,
-    rows,
-    cellSize,
-    originX: bounds.minX,
-    originY: bounds.minY,
-    hours,
-    maxHours: Math.max(0, day.daylight),
-    bands: { fullSun: 0, partial: 0, shade: 1 },
-    thresholds: bandThresholds(Math.max(0, day.daylight)),
-  };
-  if (day.sunrise === null || day.sunset === null || day.daylight <= 0) return empty;
-
-  // Pre-resolve each plant's size and canopy density for this year and day.
-  const casters = plants
-    .map((plant) => {
-      const species = getSpecies(plant.speciesId);
-      const phase = phaseAt(species, time.doy, site);
-      const size = sizeAt(species, plantAge(plant.plantedAge, time.year));
-      // A plant in a raised bed starts from the top of it, so its shadow both
-      // lengthens and starts further out. Ignoring this would make a bed purely
-      // cosmetic in the one view where it does measurable work.
-      const base = groundOffsetAt(plant, structures);
-      // Anything grown flat is shaded as the band it occupies rather than as a
-      // disc of its spread; see `flat.ts` for why that is not a detail.
-      const flat = isTrainedFlat(species);
-      return { plant, size, base, flat, density: canopyDensity(species, phase) };
-    })
-    .filter((c) => c.density > 0.01);
-
-  const builtCasters = structures
-    .map(casterOf)
-    .filter((c): c is NonNullable<typeof c> => c !== null);
+  const casters = castersOf(plants, structures, site, time);
+  const built = structures.map(casterOf).filter((c): c is BuiltCaster => c !== null);
 
   // Midpoint rule over the daylight window: every sample sits strictly inside
   // it, and the sub-intervals sum to the day length exactly. Stepping from
   // sunrise in fixed increments instead would drop a partial interval at dusk
   // and skip the samples nearest each end for having the sun too low, so a spot
   // in the open would report noticeably less sun than there was daylight.
-  const steps = Math.max(1, Math.ceil(day.daylight / (stepMinutes / 60)));
+  const steps = Math.max(1, Math.ceil(day.daylight / ((opts.stepMinutes ?? 15) / 60)));
   const step = day.daylight / steps;
-  const transmit = new Float32Array(n);
-
-  /**
-   * Take `keep` of the light off every cell the polygon covers.
-   *
-   * Walls, raised beds and anything grown flat all shade a piece of ground
-   * rather than an ellipse of it, so they all end up here. Called once per
-   * polygon per step, so it walks the polygon's own bounding box rather than
-   * the whole grid.
-   */
-  const shadePolygon = (poly: { x: number; y: number }[], keep: number): void => {
-    if (poly.length < 3) return;
-    let pminX = Infinity;
-    let pminY = Infinity;
-    let pmaxX = -Infinity;
-    let pmaxY = -Infinity;
-    for (const pt of poly) {
-      if (pt.x < pminX) pminX = pt.x;
-      if (pt.y < pminY) pminY = pt.y;
-      if (pt.x > pmaxX) pmaxX = pt.x;
-      if (pt.y > pmaxY) pmaxY = pt.y;
-    }
-    const c0 = Math.max(0, Math.floor((pminX - bounds.minX) / cellSize));
-    const c1 = Math.min(cols - 1, Math.ceil((pmaxX - bounds.minX) / cellSize));
-    const r0 = Math.max(0, Math.floor((pminY - bounds.minY) / cellSize));
-    const r1 = Math.min(rows - 1, Math.ceil((pmaxY - bounds.minY) / cellSize));
-
-    for (let r = r0; r <= r1; r++) {
-      const rowBase = r * cols;
-      const py = bounds.minY + (r + 0.5) * cellSize;
-      for (let c = c0; c <= c1; c++) {
-        const idx = rowBase + c;
-        if (!inside[idx] || transmit[idx] === 0) continue;
-        const px = bounds.minX + (c + 0.5) * cellSize;
-        if (pointInPolygon({ x: px, y: py }, poly)) transmit[idx] *= keep;
-      }
-    }
-  };
 
   for (let i = 0; i < steps; i++) {
-    const hour = day.sunrise + (i + 0.5) * step;
-    const sun = solarPosition(site, time.doy, hour, calendarYear);
-
+    const sun = solarPosition(site, time.doy, day.sunrise + (i + 0.5) * step, calendarYear);
     transmit.fill(1);
-    // The sun is up by construction; below a fraction of a degree the shadow is
-    // longer than any plot, so it is clamped rather than skipped.
-    if (sun.altitude <= 0.05) {
-      for (let c = 0; c < n; c++) if (inside[c]) hours[c] += step * transmit[c];
-      continue;
+    // At a fraction of a degree the shadow is longer than any plot and has no
+    // useful direction, so that sample counts as open ground.
+    if (sun.altitude > 0.05) {
+      /*
+       * `reach` in here is how far a shadow travels per metre of height, over
+       * this ground. On the level it is 1/tan(altitude). Thrown downhill it
+       * chases ground that is falling away beneath it and reaches much further;
+       * thrown uphill the ground rises to meet it and it is cut short. Since
+       * the fall is one plane and the shadow direction is one bearing, this is
+       * a single number for the whole plot at each step of the day.
+       */
+      const cast = shadowCastOnSlope(terrain, sun.altitude, sun.azimuth, site.northAngle);
+      castShadows(cells, casters, built, cast);
     }
-
-    const cast = shadowCastOnSlope(terrain, sun.altitude, sun.azimuth, site.northAngle);
-    const ux = cast.ux;
-    const uy = cast.uy;
-    /*
-     * How far a shadow travels per metre of height, over this ground.
-     *
-     * On the level it is 1/tan(altitude). Thrown downhill it chases ground that
-     * is falling away beneath it and reaches much further; thrown uphill the
-     * ground rises to meet it and it is cut short. Since the fall is one plane
-     * and the shadow direction is one bearing, this is a single number for the
-     * whole plot at each step of the day — the slope shows up as shadows that
-     * sweep differently morning and evening, which is what it does.
-     */
-    const reach = cast.reach;
-    const vx = -uy;
-    const vy = ux;
-
-    for (const caster of casters) {
-      if (caster.flat) {
-        shadePolygon(
-          flatShadow(caster.plant, caster.size, caster.base, cast, 60),
-          1 - caster.density,
-        );
-        continue;
-      }
-
-      const len = Math.min(60, caster.size.height * reach);
-      const a = caster.size.spread / 2 + len / 2;
-      const b = caster.size.spread / 2;
-      if (a <= 0 || b <= 0) continue;
-      // The shadow of something standing `base` metres up starts that much
-      // further along the ground before it begins.
-      const lift = Math.min(60, caster.base * reach);
-      const cx = caster.plant.x + ux * (lift + len / 2);
-      const cy = caster.plant.y + uy * (lift + len / 2);
-
-      const rad = a + b;
-      const c0 = Math.max(0, Math.floor((cx - rad - bounds.minX) / cellSize));
-      const c1 = Math.min(cols - 1, Math.ceil((cx + rad - bounds.minX) / cellSize));
-      const r0 = Math.max(0, Math.floor((cy - rad - bounds.minY) / cellSize));
-      const r1 = Math.min(rows - 1, Math.ceil((cy + rad - bounds.minY) / cellSize));
-      const keep = 1 - caster.density;
-
-      for (let r = r0; r <= r1; r++) {
-        const py = bounds.minY + (r + 0.5) * cellSize - cy;
-        const rowBase = r * cols;
-        for (let c = c0; c <= c1; c++) {
-          if (!inside[rowBase + c]) continue;
-          const px = bounds.minX + (c + 0.5) * cellSize - cx;
-          const along = (px * ux + py * uy) / a;
-          const across = (px * vx + py * vy) / b;
-          if (along * along + across * across <= 1) transmit[rowBase + c] *= keep;
-        }
-      }
-    }
-
-    for (const built of builtCasters) {
-      const drop = Math.min(60, built.height * reach);
-      const vx = ux * drop;
-      const vy = uy * drop;
-      const keep = built.transmission;
-
-      // A bed can be concave, so its swept ground is several polygons rather
-      // than one hull. They overlap, which is harmless only because a built
-      // thing is opaque: nothing survives being shaded twice.
-      for (const foot of built.footprints) {
-        for (const part of sweptPolygons(foot, vx, vy)) shadePolygon(part, keep);
-      }
-    }
-
-    for (let c = 0; c < n; c++) {
+    for (let c = 0; c < hours.length; c++) {
       if (inside[c]) hours[c] += step * transmit[c];
     }
   }
 
-  const thresholds = bandThresholds(day.daylight);
-  let full = 0;
-  let partial = 0;
-  let shaded = 0;
-  let total = 0;
-  for (let i = 0; i < n; i++) {
-    if (!inside[i]) {
-      hours[i] = -1;
-      continue;
-    }
-    total++;
-    if (hours[i] >= thresholds.fullSun) full++;
-    else if (hours[i] >= thresholds.partial) partial++;
-    else shaded++;
-  }
-
-  return {
-    cols,
-    rows,
-    cellSize,
-    originX: bounds.minX,
-    originY: bounds.minY,
-    hours,
-    maxHours: Math.max(0, day.daylight),
-    bands: total
-      ? { fullSun: full / total, partial: partial / total, shade: shaded / total }
-      : { fullSun: 0, partial: 0, shade: 0 },
-    thresholds,
-  };
+  markOutside(hours, inside);
+  return { ...grid, bands: countBands(hours, thresholds) };
 }
 
 export function shadeBandLabel(hours: number, thresholds: { fullSun: number; partial: number }): string {
