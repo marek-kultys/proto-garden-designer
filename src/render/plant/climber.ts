@@ -1,4 +1,4 @@
-import { blobPoints, curvePath, roughCurve, roughLine, subSeed } from '../sketch';
+import { blobPoints, curvePath, mulberry32, roughCurve, roughLine, subSeed } from '../sketch';
 import { inkColour, shade } from '../palette';
 import { type PlantForm } from '../form';
 import { type Phase, type Species } from '../../model/types';
@@ -13,6 +13,73 @@ import { drawElevFlowers, drawElevFruit, drawPlanFlowers } from './parts';
  * Both views are kept together because the thing they have to agree about —
  * how deep the sheet is, which way it runs — is the same fact.
  */
+
+/** A climber in leaf from above, on a canvas already turned to its support. */
+function drawPlanSheet(
+  dc: DrawContext,
+  species: Species,
+  form: PlantForm,
+  phase: Phase,
+  halfW: number,
+  depth: number,
+): void {
+  const { ctx, light } = dc;
+  const cover = phase.leafCover;
+  ctx.fillStyle = leafFill(species, phase, light, -0.3, 0.55 + 0.35 * cover);
+  ctx.beginPath();
+  ctx.ellipse(0, 0, halfW, depth, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  for (const clump of form.planClumps) {
+    // Sized off how far the plant stands out, not how far it has run. Taken
+    // from the length, a climber that had spread sixteen metres along a fence
+    // grew sixteen-metre leaf clumps and filled the whole border.
+    const cr = clump.r * depth * 2.6 * (0.55 + 0.45 * cover);
+    const pts = blobPoints(clump.ax * halfW * 2, clump.ay * depth * 1.6, cr, cr * 0.7, clump.wobble, 0);
+    ctx.fillStyle = leafFill(species, phase, light, clump.tone, 0.5);
+    ctx.fill(curvePath(pts, true));
+  }
+}
+
+/** Stems a bare climber shows in plan, and the side shoots on each. */
+const BARE_STEMS = 6;
+const SIDE_SHOOTS = 3;
+
+/**
+ * The same plant without its leaves: stems running both ways along the support
+ * from where it is planted, with shoots reaching out as far as the leaves will.
+ * A bare tree on the plan is drawn from its twigs in the same way.
+ */
+function drawPlanBareStems(
+  dc: DrawContext,
+  species: Species,
+  form: PlantForm,
+  halfW: number,
+  depth: number,
+): void {
+  const { ctx, light } = dc;
+  ctx.strokeStyle = shade(species.colors.bark, light, { value: 0.75, alpha: 0.85 });
+  ctx.lineWidth = Math.max(0.8, depth * 0.12);
+  const rng = mulberry32(form.seed);
+  let drawn = 0;
+  const line = (x0: number, y0: number, x1: number, y1: number) => {
+    roughLine(ctx, x0, y0, x1, y1, subSeed(form.seed, drawn), { roughness: 0.7, passes: 1 });
+    drawn += 1;
+  };
+
+  for (let i = 0; i < BARE_STEMS; i += 1) {
+    const way = i % 2 === 0 ? 1 : -1;
+    const endX = way * halfW * (0.72 + rng() * 0.26);
+    const endY = (rng() - 0.5) * depth;
+    line(0, 0, endX, endY);
+    for (let j = 0; j < SIDE_SHOOTS; j += 1) {
+      const along = (j + 0.4 + rng() * 0.6) / SIDE_SHOOTS;
+      const x = endX * along;
+      const side = rng() < 0.5 ? -1 : 1;
+      line(x, endY * along, x + way * depth * 0.7, side * depth * (0.55 + rng() * 0.35));
+    }
+  }
+}
 
 /**
  * A climber in plan: a shallow band rather than a circle.
@@ -44,8 +111,11 @@ export function drawPlanClimber(
   facing?: number,
 ): void {
   const { ctx, light } = dc;
-  const cover = phase.leafCover;
-  if (cover < 0.04 && phase.flower < 0.04) return;
+  const leafless = phase.leafCover < 0.04;
+  // Hops and sweet peas die back to the ground: no leaf, no flower, no plant.
+  const diesBack = species.foliage === 'herbaceous';
+  if (leafless && diesBack && phase.flower < 0.04) return;
+  const bare = leafless && !diesBack;
 
   const halfW = radius;
   const depth = Math.max(2, (CLIMBER_DEPTH / 2) * dc.pxPerM);
@@ -54,23 +124,13 @@ export function drawPlanClimber(
   ctx.translate(cx, cy);
   ctx.rotate(facing ?? form.rotation);
 
-  ctx.fillStyle = leafFill(species, phase, light, -0.3, 0.55 + 0.35 * cover);
-  ctx.beginPath();
-  ctx.ellipse(0, 0, halfW, depth, 0, 0, Math.PI * 2);
-  ctx.fill();
+  if (bare) drawPlanBareStems(dc, species, form, halfW, depth);
+  else drawPlanSheet(dc, species, form, phase, halfW, depth);
 
-  for (const clump of form.planClumps) {
-    // Sized off how far the plant stands out, not how far it has run. Taken
-    // from the length, a climber that had spread sixteen metres along a fence
-    // grew sixteen-metre leaf clumps and filled the whole border.
-    const cr = clump.r * depth * 2.6 * (0.55 + 0.45 * cover);
-    const pts = blobPoints(clump.ax * halfW * 2, clump.ay * depth * 1.6, cr, cr * 0.7, clump.wobble, 0);
-    ctx.fillStyle = leafFill(species, phase, light, clump.tone, 0.5);
-    ctx.fill(curvePath(pts, true));
-  }
-
-  ctx.strokeStyle = inkColour(light, 0.4);
+  // Dashed when bare, as it is round a bare tree: the room it takes, not a mass.
+  ctx.strokeStyle = inkColour(light, bare ? 0.35 : 0.4);
   ctx.lineWidth = 1;
+  if (bare) ctx.setLineDash([4, 4]);
   roughCurve(
     ctx,
     blobPoints(0, 0, halfW, depth, form.outline, 0),

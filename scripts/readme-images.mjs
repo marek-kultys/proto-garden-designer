@@ -7,26 +7,9 @@
  *   npx vite preview --port 4173
  *   node scripts/readme-images.mjs [baseUrl] [outDir]
  */
-import { chromium } from 'playwright';
-import { mkdir } from 'node:fs/promises';
+import { GARDEN, finishPictures, openApp, plantOnly, served } from './lib/harness.mjs';
 
-const baseUrl = process.argv[2] ?? 'http://localhost:4173';
-const outDir = process.argv[3] ?? 'docs/img';
-
-/** Canopy, structure, shrubs and underplanting — enough to read as a garden. */
-const DESIGN = [
-  ['betula-jacquemontii', 3.5, 3.0],
-  ['amelanchier-lamarckii', 10.5, 2.6],
-  ['acer-osakazuki', 7.0, 7.6],
-  ['taxus-baccata', 12.6, 5.2],
-  ['taxus-baccata', 12.6, 6.4],
-  ['hydrangea-limelight', 2.2, 6.4],
-  ['lavandula-hidcote', 5.4, 5.1],
-  ['calamagrostis-karl-foerster', 8.6, 4.6],
-  ['hosta-halcyon', 4.4, 4.6],
-  ['verbena-bonariensis', 6.6, 2.6],
-  ['geranium-rozanne', 9.8, 6.2],
-];
+const { url, outDir } = await served('docs/img');
 
 const SHOTS = [
   { name: 'plan-june-year0', doy: 155, hour: 13, year: 0 },
@@ -38,23 +21,9 @@ const SHOTS = [
   { name: 'panorama-june-year20', doy: 155, hour: 17.5, year: 20, panorama: true, eye: { x: 12.6, y: 9.4 }, heading: 310 },
 ];
 
-await mkdir(outDir, { recursive: true });
+const { browser, page, errors } = await openApp(url, { viewport: { width: 1440, height: 960 } });
 
-const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
-const errors = [];
-page.on('pageerror', (e) => errors.push(String(e)));
-page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-
-await page.goto(baseUrl, { waitUntil: 'networkidle' });
-await page.waitForFunction(() => Boolean(window.gardenStore));
-
-await page.evaluate((design) => {
-  const s = window.gardenStore.getState();
-  s.clearPlants();
-  for (const [id, x, y] of design) s.addPlant(id, { x, y });
-  window.gardenStore.getState().select(null);
-}, DESIGN);
+await plantOnly(page, GARDEN);
 
 for (const shot of SHOTS) {
   await page.evaluate((s) => {
@@ -77,9 +46,4 @@ for (const shot of SHOTS) {
 
 await browser.close();
 
-if (errors.length) {
-  console.error(`\n${errors.length} console/page error(s):`);
-  for (const e of errors.slice(0, 10)) console.error(`  ${e}`);
-  process.exit(1);
-}
-console.log('\nno console errors');
+finishPictures(errors);

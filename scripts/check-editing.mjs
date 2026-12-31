@@ -3,27 +3,11 @@
  *
  *   node scripts/check-editing.mjs [url] [outDir]
  */
-import { chromium } from 'playwright';
-import { mkdir } from 'node:fs/promises';
+import { openApp, scorecard, served } from './lib/harness.mjs';
 
-const url = process.argv[2] ?? 'http://localhost:4173';
-const outDir = process.argv[3] ?? 'screenshots';
-await mkdir(outDir, { recursive: true });
-
-const failures = [];
-const check = (ok, label, detail = '') => {
-  console.log(`${ok ? '  ok  ' : ' FAIL '} ${label}${detail ? ` — ${detail}` : ''}`);
-  if (!ok) failures.push(label);
-};
-
-const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1500, height: 1000 }, deviceScaleFactor: 2 });
-const errors = [];
-page.on('pageerror', (e) => errors.push(String(e)));
-page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-
-await page.goto(url, { waitUntil: 'networkidle' });
-await page.waitForFunction(() => Boolean(window.gardenStore));
+const { url, outDir } = await served();
+const { check, finish } = scorecard();
+const { browser, page, errors } = await openApp(url, { viewport: { width: 1500, height: 1000 }, deviceScaleFactor: 2 });
 
 await page.evaluate(() => {
   const s = window.gardenStore.getState();
@@ -38,14 +22,12 @@ const plantAt = await page.evaluate(() => {
   const p = window.gardenStore.getState().plants[0];
   return { x: p.x, y: p.y };
 });
-const canvas = await page.locator('.plan-canvas').boundingBox();
 const toClient = await page.evaluate(({ x, y }) => {
   // Ask the app where that plant is on screen, via the same viewport it draws with.
   const el = document.querySelector('.plan-canvas');
   const r = el.getBoundingClientRect();
   return { r: { left: r.left, top: r.top, width: r.width, height: r.height }, x, y };
 }, plantAt);
-void canvas;
 
 // Reading the transform back out is fragile; instead sweep for the plant.
 let hit = null;
@@ -112,7 +94,6 @@ check(await redoBtn.isDisabled(), 'redo is not offered until something is undone
 
 // Drag the plant across the plan with the mouse, then undo it in one step.
 await page.mouse.click(hit.cx, hit.cy);
-const draggedTo = { x: hit.cx + 150, y: hit.cy + 60 };
 await page.mouse.move(hit.cx, hit.cy);
 await page.mouse.down();
 for (let i = 1; i <= 20; i++) {
@@ -120,7 +101,6 @@ for (let i = 1; i <= 20; i++) {
 }
 await page.mouse.up();
 await page.waitForTimeout(200);
-void draggedTo;
 
 const moved = await page.evaluate(() => window.gardenStore.getState().plants[0].x);
 const depth = await page.evaluate(() => window.gardenStore.getState().past.length);
@@ -221,5 +201,4 @@ check(
 
 check(errors.length === 0, 'no console errors', errors.slice(0, 2).join(' | '));
 await browser.close();
-if (failures.length) { console.error(`\n${failures.length} check(s) failed`); process.exit(1); }
-console.log('\nall editing checks passed');
+finish('all editing checks passed');

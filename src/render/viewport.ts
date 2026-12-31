@@ -1,4 +1,5 @@
 import { boundsCentre, type Bounds } from '../model/geometry';
+import { clamp } from '../model/numbers';
 import type { Vec2 } from '../model/types';
 
 export interface Viewport {
@@ -34,6 +35,20 @@ export function toScreen(v: Viewport, p: Vec2): Vec2 {
 
 export function toPlot(v: Viewport, sx: number, sy: number): Vec2 {
   return { x: (sx - v.offsetX) / v.scale, y: (sy - v.offsetY) / v.scale };
+}
+
+/** The nearest place on the plot that is on show, at least `inset` px from the edge. */
+export function keepInView(
+  v: Viewport,
+  size: { width: number; height: number },
+  inset: number,
+  p: Vec2,
+): Vec2 {
+  const at = toScreen(v, p);
+  const x = clamp(at.x, inset, Math.max(inset, size.width - inset));
+  const y = clamp(at.y, inset, Math.max(inset, size.height - inset));
+  // Returned as it came when nothing had to move: there and back costs a digit.
+  return x === at.x && y === at.y ? p : toPlot(v, x, y);
 }
 
 /** A round number of metres that renders as a sensible scale bar. */

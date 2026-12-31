@@ -253,7 +253,11 @@ describe('damaged and hostile input', () => {
     expect(text).toMatch(/1 wall or bed could not be rebuilt/);
   });
 
-  it('drops a duplicated instance id, which would make the selection ambiguous', () => {
+  /**
+   * It used to drop the second plant, and without counting it. An ambiguous
+   * selection is a reason to give it another id, not to lose somebody's plant.
+   */
+  it('keeps both plants under a repeated id, each with an id of its own', () => {
     const file = makeProjectFile('x', design(), new Date());
     const doubled = {
       ...file,
@@ -264,8 +268,18 @@ describe('damaged and hostile input', () => {
     };
     const result = parseProjectFile(throughJson(doubled));
     if (!result.ok) throw new Error('expected a successful load');
-    expect(result.design.plants).toHaveLength(3);
-    expect(new Set(result.design.plants.map((p) => p.id)).size).toBe(3);
+    expect(result.design.plants).toHaveLength(4);
+    expect(new Set(result.design.plants.map((p) => p.id)).size).toBe(4);
+    expect(describeLosses(result)).toBeNull();
+  });
+
+  it('is not fooled by a plant named after something every object has', () => {
+    const file = makeProjectFile('x', design(), new Date());
+    const plants = [{ ...file.design.plants[0], speciesId: 'constructor' }];
+    const result = parseProjectFile(throughJson({ ...file, design: { ...file.design, plants } }));
+    if (!result.ok) throw new Error('expected a successful load');
+    expect(result.design.plants).toHaveLength(0);
+    expect(result.skipped).toEqual(['constructor']);
   });
 });
 

@@ -1,3 +1,4 @@
+import { clamp } from './numbers';
 import { bearingToCanvas } from './sun';
 import type { Site, Vec2 } from './types';
 
@@ -54,11 +55,11 @@ export const GROUND_PRESETS: { label: string; height: number }[] = [
 ];
 
 export function clampEyeHeight(m: number): number {
-  return Math.max(0.3, Math.min(3, m));
+  return clamp(m, 0.3, 3);
 }
 
 export function clampGroundHeight(m: number): number {
-  return Math.max(0, Math.min(20, m));
+  return clamp(m, 0, 20);
 }
 
 /** Nothing is drawn closer than this — you would be standing in it. */
@@ -104,7 +105,7 @@ export const FOV_RANGE = { min: 45, max: 180, step: 5 };
  */
 export function clampFov(degrees: number): number {
   if (!Number.isFinite(degrees)) return 90;
-  return Math.max(FOV_RANGE.min, Math.min(FOV_RANGE.max, degrees));
+  return clamp(degrees, FOV_RANGE.min, FOV_RANGE.max);
 }
 
 /** Pixels per degree of arc — the one number the whole projection hangs off. */
@@ -159,7 +160,7 @@ export const MAX_PITCH_UP = 55;
 export const MAX_PITCH_DOWN = 30;
 
 export function clampPitch(pitch: number): number {
-  return Math.max(-MAX_PITCH_DOWN, Math.min(MAX_PITCH_UP, pitch));
+  return clamp(pitch, -MAX_PITCH_DOWN, MAX_PITCH_UP);
 }
 
 export interface Sighting {

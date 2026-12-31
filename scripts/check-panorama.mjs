@@ -6,27 +6,11 @@
  *
  *   node scripts/check-panorama.mjs [url] [outDir]
  */
-import { chromium } from 'playwright';
-import { mkdir } from 'node:fs/promises';
+import { openApp, scorecard, served } from './lib/harness.mjs';
 
-const url = process.argv[2] ?? 'http://localhost:4173';
-const outDir = process.argv[3] ?? 'screenshots';
-await mkdir(outDir, { recursive: true });
-
-const failures = [];
-const check = (ok, label, detail = '') => {
-  console.log(`${ok ? '  ok  ' : ' FAIL '} ${label}${detail ? ` — ${detail}` : ''}`);
-  if (!ok) failures.push(label);
-};
-
-const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1500, height: 1000 }, deviceScaleFactor: 2 });
-const errors = [];
-page.on('pageerror', (e) => errors.push(String(e)));
-page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-
-await page.goto(url, { waitUntil: 'networkidle' });
-await page.waitForFunction(() => Boolean(window.gardenStore));
+const { url, outDir } = await served();
+const { check, finish } = scorecard();
+const { browser, page, errors } = await openApp(url, { viewport: { width: 1500, height: 1000 }, deviceScaleFactor: 2 });
 
 await page.evaluate(() => {
   const s = window.gardenStore.getState();
@@ -130,5 +114,4 @@ await page.screenshot({ path: `${outDir}/22-pano-january-dusk.png` });
 
 check(errors.length === 0, 'no console errors', errors.slice(0, 2).join(' | '));
 await browser.close();
-if (failures.length) { console.error(`\n${failures.length} check(s) failed`); process.exit(1); }
-console.log('\nall panorama checks passed');
+finish('all panorama checks passed');

@@ -6,26 +6,9 @@
  *
  *   node scripts/screenshots.mjs [baseUrl] [outDir]
  */
-import { chromium } from 'playwright';
-import { mkdir } from 'node:fs/promises';
+import { GARDEN, finishPictures, openApp, plantOnly, served, setTime } from './lib/harness.mjs';
 
-const baseUrl = process.argv[2] ?? 'http://localhost:4173';
-const outDir = process.argv[3] ?? 'screenshots';
-
-/** A fixed design: a tree canopy, structure, shrubs and underplanting. */
-const DESIGN = [
-  ['betula-jacquemontii', 3.5, 3.0],
-  ['amelanchier-lamarckii', 10.5, 2.6],
-  ['acer-osakazuki', 7.0, 7.6],
-  ['taxus-baccata', 12.6, 5.2],
-  ['taxus-baccata', 12.6, 6.4],
-  ['hydrangea-limelight', 2.2, 6.4],
-  ['lavandula-hidcote', 5.4, 5.1],
-  ['calamagrostis-karl-foerster', 8.6, 4.6],
-  ['hosta-halcyon', 4.4, 4.6],
-  ['verbena-bonariensis', 6.6, 2.6],
-  ['geranium-rozanne', 9.8, 6.2],
-];
+const { url, outDir } = await served();
 
 /**
  * A second planting, made of the species that exercise behaviours the first ten
@@ -67,26 +50,9 @@ const SHOTS = [
   { name: '10-january-shade-map-20y', doy: 15, hour: 12, year: 20, overlay: true },
 ];
 
-await mkdir(outDir, { recursive: true });
+const { browser, page, errors } = await openApp(url, { viewport: { width: 1500, height: 1000 }, deviceScaleFactor: 2 });
 
-const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1500, height: 1000 }, deviceScaleFactor: 2 });
-
-const errors = [];
-page.on('pageerror', (e) => errors.push(String(e)));
-page.on('console', (m) => {
-  if (m.type() === 'error') errors.push(m.text());
-});
-
-await page.goto(baseUrl, { waitUntil: 'networkidle' });
-await page.waitForFunction(() => Boolean(window.gardenStore));
-
-await page.evaluate((design) => {
-  const store = window.gardenStore.getState();
-  store.clearPlants();
-  for (const [speciesId, x, y] of design) store.addPlant(speciesId, { x, y });
-  window.gardenStore.getState().select(null);
-}, DESIGN);
+await plantOnly(page, GARDEN);
 
 for (const shot of SHOTS) {
   await page.evaluate((s) => {
@@ -103,19 +69,14 @@ for (const shot of SHOTS) {
 }
 
 // Second pass: swap the planting and walk the same year.
-await page.evaluate((design) => {
-  const store = window.gardenStore.getState();
-  store.clearPlants();
-  for (const [speciesId, x, y] of design) store.addPlant(speciesId, { x, y });
+await plantOnly(page, SHOWCASE);
+await page.evaluate(() => {
   const s = window.gardenStore.getState();
-  s.select(null);
   if (s.showOverlay) s.toggle('showOverlay');
-}, SHOWCASE);
+});
 
 for (const shot of SHOWCASE_SHOTS) {
-  await page.evaluate((s) => {
-    window.gardenStore.getState().setTime({ doy: s.doy, hour: s.hour, year: s.year });
-  }, shot);
+  await setTime(page, { doy: shot.doy, hour: shot.hour, year: shot.year });
   await page.waitForTimeout(250);
   await page.screenshot({ path: `${outDir}/${shot.name}.png` });
   process.stdout.write(`captured ${shot.name}\n`);
@@ -123,9 +84,4 @@ for (const shot of SHOWCASE_SHOTS) {
 
 await browser.close();
 
-if (errors.length) {
-  console.error(`\n${errors.length} console/page error(s):`);
-  for (const e of errors.slice(0, 10)) console.error(`  ${e}`);
-  process.exit(1);
-}
-console.log('\nno console errors');
+finishPictures(errors);

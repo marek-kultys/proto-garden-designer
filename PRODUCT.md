@@ -305,7 +305,10 @@ should be drawn as one.
 
 Designs are saved as named projects, with Save, Save as copy, New, rename,
 Open and Delete. A marker in the header shows when there are unsaved changes,
-and ⌘/Ctrl-S saves over the open design.
+and ⌘/Ctrl-S saves over the open design. **Save as copy** calls the new one
+*Copy of* whatever it was copied from, and leaves the original's name alone.
+Undoing an Open, an import or a New goes back to the design that was open before,
+so the next Save goes to the right place.
 
 A design can also be **exported to a JSON file and imported back**, which is what
 carries it between machines — laptop to phone, or a tester's garden back to the
@@ -355,7 +358,9 @@ designer actually does, which is buy structure in for one or two key plants and
 let the rest catch up. It is also the honest way to show what that money buys:
 the specimen shades the terrace on day one, and the shade map says so.
 
-The eye cannot be dragged off the plan. Standing a little outside the garden is
+Nothing can be dragged off the plan: a plant, a wall, a bed, the A and B handles
+and the eye all stop at its edge. The eye and the two handles are also kept near
+the plot, because undo does not cover them. Standing a little outside the garden is
 a real thing to want — you look at a border from the house, not from inside it —
 so there is a margin around the plot rather than a hard edge at it. What is not
 allowed is losing the eye altogether: once it is off the drawing, or hidden
@@ -551,7 +556,8 @@ The climber is the one worth explaining. Its recorded spread is *how wide a face
 it covers*, not how far it stands off its support — so it is drawn in plan as a
 shallow band rather than a disc, and in elevation against a faint trellis. Without
 that trellis a clematis reads as a small multi-stemmed tree, which is exactly what
-a mass of leaf on stems looks like.
+a mass of leaf on stems looks like. In winter a climber that drops its leaves is
+shown as bare stems along the same band.
 
 The trained trees are forms, not species — any of several trees can be grown
 each way — so each is one entry named for its shape, with its seasons borrowed
@@ -655,6 +661,10 @@ per-plant page. Cut to keep the focus on the simulation.
   calendar year, so a cyclamen whose leaves appear in November and die back in
   May is shown with foliage from January instead. It is right for eight months of
   the twelve and wrong for the other four, and the plant's notes say so.
+- **Dry winter stems are missing from the plan.** Perennials and bulbs that stand
+  through winter as dry stems are drawn that way from the side, but most leave a
+  gap on the plan until spring. The tamarisk and the shuttlecock fern are missing
+  from every view while they are bare.
 - **A biennial is modelled as a perennial.** Foxglove flowers in its second year
   and dies; the age slider carries it on indefinitely. A self-seeding colony does
   persist, so the picture is defensible, but the individual plant is not.

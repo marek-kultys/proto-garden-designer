@@ -1,3 +1,4 @@
+import { clamp } from '../model/numbers';
 import type { Vec2 } from '../model/types';
 
 /**
@@ -65,7 +66,7 @@ type PathSink = CanvasRenderingContext2D | Path2D;
 export function traceCurve(sink: PathSink, pts: Vec2[], closed: boolean): void {
   const n = pts.length;
   if (n < 2) return;
-  const at = (i: number) => (closed ? pts[((i % n) + n) % n] : pts[Math.max(0, Math.min(n - 1, i))]);
+  const at = (i: number) => (closed ? pts[((i % n) + n) % n] : pts[clamp(i, 0, n - 1)]);
 
   sink.moveTo(pts[0].x, pts[0].y);
   const segments = closed ? n : n - 1;

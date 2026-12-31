@@ -27,6 +27,8 @@ import { drawObserverOnPlan } from './drawPanorama';
 import { niceScaleStep, toScreen, type Viewport } from './viewport';
 import { DRAWN_SHADOW_CAP, sliceHalfWidth } from './constants';
 import { CHROME, chrome } from './chrome';
+import { LAWN, PLAN_SUN, WHITE, lettering, shadowPaint } from './paints';
+import { clamp01 } from '../model/numbers';
 
 export interface Scene {
   plot: Plot;
@@ -83,7 +85,7 @@ export function drawPlan(
 
   if (plotPath) {
     ctx.save();
-    ctx.fillStyle = shade('#d9dcc2', light, { tintStrength: 0.5 });
+    ctx.fillStyle = shade(LAWN, light, { tintStrength: 0.5 });
     ctx.fill(plotPath);
     ctx.restore();
 
@@ -299,7 +301,7 @@ function drawShadows(
       // thrown per metre of height, where the sun map measures the real thing.
       const ground = flatShadow(d.plant, d.size, d.base, { ux, uy, reach: factor }, 40);
       if (ground.length < 3) continue;
-      ctx.fillStyle = `rgba(46, 54, 78, ${(light.shadowAlpha * density).toFixed(3)})`;
+      ctx.fillStyle = shadowPaint(light.shadowAlpha * density);
       ctx.beginPath();
       ground.forEach((p, i) => {
         const s = toScreen(viewport, p);
@@ -317,7 +319,7 @@ function drawShadows(
     ctx.rotate(angle);
     ctx.translate(lift + len / 2, 0);
     ctx.scale(stretch, 1);
-    ctx.fillStyle = `rgba(46, 54, 78, ${(light.shadowAlpha * density).toFixed(3)})`;
+    ctx.fillStyle = shadowPaint(light.shadowAlpha * density);
     ctx.fill(curvePath(canopyOutline(d.form, 0, 0, radius), true));
     ctx.restore();
   }
@@ -347,7 +349,7 @@ function drawDraftPolygon(
   ctx.stroke();
   ctx.setLineDash([]);
 
-  ctx.fillStyle = '#fff';
+  ctx.fillStyle = WHITE;
   ctx.strokeStyle = chrome('accent');
   ctx.lineWidth = 2;
   for (const p of pts) {
@@ -359,7 +361,7 @@ function drawDraftPolygon(
 
   // Live edge lengths, because plots are drawn to measurements.
   ctx.fillStyle = inkColour(light, 0.8);
-  ctx.font = '11px ui-sans-serif, system-ui, sans-serif';
+  ctx.font = lettering(11);
   const all = cursor ? [...draft, cursor] : draft;
   for (let i = 1; i < all.length; i++) {
     const len = Math.hypot(all[i].x - all[i - 1].x, all[i].y - all[i - 1].y);
@@ -399,7 +401,7 @@ function drawContours(
   ctx.save();
   ctx.clip(plotPath);
   ctx.lineWidth = 1;
-  ctx.font = '10px ui-sans-serif, system-ui, sans-serif';
+  ctx.font = lettering(10);
 
   const b = polygonBounds(scene.plot);
   const diagonal = Math.hypot(b.maxX - b.minX, b.maxY - b.minY);
@@ -480,8 +482,8 @@ function drawSightLine(
     ctx.beginPath();
     ctx.arc(pt.x, pt.y, 7, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#fff';
-    ctx.font = 'bold 10px ui-sans-serif, system-ui, sans-serif';
+    ctx.fillStyle = WHITE;
+    ctx.font = lettering(10, 'bold');
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(label, pt.x, pt.y);
@@ -513,7 +515,7 @@ function drawNorthArrow(
   ctx.closePath();
   ctx.fill();
 
-  ctx.font = 'bold 12px ui-sans-serif, system-ui, sans-serif';
+  ctx.font = lettering(12, 'bold');
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('N', 0, -31);
@@ -547,7 +549,7 @@ function drawScaleBar(
   ctx.lineTo(x + px, y);
   ctx.lineTo(x + px, y - 5);
   ctx.stroke();
-  ctx.font = '11px ui-sans-serif, system-ui, sans-serif';
+  ctx.font = lettering(11);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   ctx.fillText(`${metres} m`, x, y + 4);
@@ -585,19 +587,19 @@ function drawSunMarker(
   );
   const x = cx + dx * reach;
   const y = cy + dy * reach;
-  const r = 9 + 5 * Math.max(0, Math.min(1, light.altitude / 60));
+  const r = 9 + 5 * clamp01(light.altitude / 60);
 
   ctx.save();
   ctx.globalAlpha = light.altitude > 0 ? 0.95 : 0.5;
   const glow = ctx.createRadialGradient(x, y, 0, x, y, r * 3);
-  glow.addColorStop(0, `rgba(255, 224, 150, ${0.55 * light.daylight + 0.1})`);
-  glow.addColorStop(1, 'rgba(255, 224, 150, 0)');
+  glow.addColorStop(0, PLAN_SUN.glow(0.55 * light.daylight + 0.1));
+  glow.addColorStop(1, PLAN_SUN.glow(0));
   ctx.fillStyle = glow;
   ctx.beginPath();
   ctx.arc(x, y, r * 3, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.fillStyle = light.altitude > 0 ? 'rgba(246, 200, 92, 1)' : 'rgba(150, 150, 178, 0.9)';
+  ctx.fillStyle = light.altitude > 0 ? PLAN_SUN.up : PLAN_SUN.down;
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);
   ctx.fill();
@@ -608,7 +610,7 @@ function drawSunMarker(
     passes: 1,
   });
 
-  ctx.font = '10px ui-sans-serif, system-ui, sans-serif';
+  ctx.font = lettering(10);
   ctx.textAlign = 'center';
   ctx.fillStyle = inkColour(light, 0.7);
   ctx.fillText(

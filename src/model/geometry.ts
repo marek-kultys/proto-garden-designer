@@ -1,3 +1,4 @@
+import { clamp01 } from './numbers';
 import type { Plot, Vec2 } from './types';
 
 export interface Bounds {
@@ -101,7 +102,7 @@ export function pointToSegment(p: Vec2, a: Vec2, b: Vec2): { dist: number; t: nu
   const lenSq = dx * dx + dy * dy;
   if (lenSq === 0) return { dist: distance(p, a), t: 0 };
   let t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / lenSq;
-  t = Math.max(0, Math.min(1, t));
+  t = clamp01(t);
   return { dist: Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy)), t };
 }
 

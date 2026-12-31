@@ -11,33 +11,20 @@
  *
  *   node scripts/check-library.mjs [url] [cpuSlowdown]
  */
-import { chromium } from 'playwright';
+import { openApp, scorecard } from './lib/harness.mjs';
 
 const url = process.argv[2] ?? 'http://localhost:4173';
 const slow = Number(process.argv[3] ?? 1);
-
-const failures = [];
-const check = (ok, label, detail = '') => {
-  console.log(`${ok ? '  ok  ' : ' FAIL '} ${label}${detail ? ` — ${detail}` : ''}`);
-  if (!ok) failures.push(label);
-};
-
-const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-const errors = [];
-page.on('pageerror', (e) => errors.push(String(e)));
-page.on('console', (m) => {
-  if (m.type() === 'error') errors.push(m.text());
+const { check, finish } = scorecard();
+const { browser, page, errors } = await openApp(url, {
+  viewport: { width: 1440, height: 900 },
+  before: async (fresh) => {
+    if (!(slow > 1)) return; // also when it is not a number at all
+    const cdp = await fresh.context().newCDPSession(fresh);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: slow });
+    console.log(`  cpu throttled ${slow}x`);
+  },
 });
-
-if (slow > 1) {
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send('Emulation.setCPUThrottlingRate', { rate: slow });
-  console.log(`  cpu throttled ${slow}x`);
-}
-
-await page.goto(url, { waitUntil: 'networkidle' });
-await page.waitForFunction(() => Boolean(window.gardenStore));
 await page.waitForTimeout(900);
 
 /** A portrait counts as drawn once the app has sized its canvas itself. */
@@ -127,9 +114,4 @@ check(
 check(errors.length === 0, 'no console or page errors', errors.slice(0, 2).join(' | '));
 
 await browser.close();
-console.log(
-  failures.length === 0
-    ? '\nall library checks passed'
-    : `\n${failures.length} failed: ${failures.join(', ')}`,
-);
-process.exit(failures.length === 0 ? 0 : 1);
+finish('all library checks passed');

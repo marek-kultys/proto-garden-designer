@@ -2,6 +2,7 @@ import { SPECIES_BY_ID } from '../model/plants';
 import { clampHeight, clampThickness, minimumPoints } from '../model/structures';
 import { clampSlopeFall, normaliseSlopeDirection } from '../model/terrain';
 import type { PlantInstance, Plot, Site, Structure, StructureKind, Vec2 } from '../model/types';
+import { LATITUDE_LIMIT, LONGITUDE_LIMIT } from '../model/coordinates';
 
 /**
  * The saved form of a design, and the boundary that reads it back.
@@ -152,7 +153,7 @@ function parseSite(v: unknown): Site | null {
   }
   // Out-of-range coordinates would put the sun somewhere impossible rather than
   // merely somewhere odd, so they are damage, not a preference.
-  if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return null;
+  if (Math.abs(latitude) > LATITUDE_LIMIT || Math.abs(longitude) > LONGITUDE_LIMIT) return null;
 
   /*
    * The slope. Absent means level, which is exactly what a design saved before
@@ -285,12 +286,12 @@ function parsePlants(v: unknown): PlantParse | null {
       dropped += 1;
       continue;
     }
-    const id = nonEmptyString(raw.id);
+    const givenId = nonEmptyString(raw.id);
     const speciesId = nonEmptyString(raw.speciesId);
     const x = finiteNumber(raw.x);
     const y = finiteNumber(raw.y);
     const seed = finiteNumber(raw.seed);
-    if (id === null || speciesId === null || x === null || y === null || seed === null) {
+    if (givenId === null || speciesId === null || x === null || y === null || seed === null) {
       dropped += 1;
       continue;
     }
@@ -312,15 +313,19 @@ function parsePlants(v: unknown): PlantParse | null {
     const rawFacing = finiteNumber(raw.facing);
     const facing = rawFacing === null ? undefined : ((rawFacing % 180) + 180) % 180;
 
-    // The guard this whole file exists for.
-    if (!(speciesId in SPECIES_BY_ID)) {
+    // The guard this whole file exists for. Asked of the library's own entries:
+    // `in` also says yes to what every object inherits, so a plant called
+    // "constructor" got past it and stopped the drawing.
+    if (!Object.prototype.hasOwnProperty.call(SPECIES_BY_ID, speciesId)) {
       skipped.push(speciesId);
       continue;
     }
 
     // Two plants sharing an instance id would make the selection ambiguous and
-    // the React keys collide. Keep the first and drop the rest.
-    if (seen.has(id)) continue;
+    // the React keys collide — but both are plants. Copying one's lines is the
+    // obvious way to add another by hand, so the second gets an id of its own.
+    let id = givenId;
+    for (let n = 2; seen.has(id); n += 1) id = `${givenId}-${n}`;
     seen.add(id);
 
     plants.push(
